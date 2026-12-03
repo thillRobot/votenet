@@ -544,6 +544,8 @@ class TrainingPart:
             #indices=np.asarray(bbox.get_point_indices_within_bounding_box(self.part_cloud.points))     
             # replace with function from scratch to test....  
             points, indices = self.get_points_within_bbox(self.part_cloud, bbox) # homemade function seems to work 
+            # remember the previous segment ids, add_feature() restores them if this feature is dropped
+            self.last_sample_backup=[(index, self.seg_indices[index]) for index in indices]
             # store the indices in the segmentation index list
             for i,index in enumerate(indices):
                 #self.seg_indices[index]=self.max_plates+(self.feature_num)+1 # shift the index so the feature segs follow the part segs
@@ -645,7 +647,9 @@ class TrainingPart:
             #  write a label entry for each feature bounding box
             # label_header='# format: [x y z dx dy dz alpha beta gamma class_name]\n'
             box_info='%.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %s'%(cx,cy,cz,dx,dy,dz,al,bt,gm,label) 
-            with open(os.path.join(self.labels_dir, labels_file), 'a', encoding="utf-8") as f:
+            # overwrite on the first feature of this part, append after (append-only left stale boxes from earlier runs)
+            mode = 'w' if self.feature_num == 1 else 'a'
+            with open(os.path.join(self.labels_dir, labels_file), mode, encoding="utf-8") as f:
                 f.write(box_info+'\n')
                 f.close  
 
@@ -685,8 +689,12 @@ class TrainingPart:
             instance_file='%s/scene%06d_%s.aggregation.json' % (self.part_type, self.part_set_num, self.part_type)          
             with open(os.path.join(self.labels_dir,instance_file), 'w', encoding='utf-8') as f:
                 json.dump(self.instance_data, f, ensure_ascii=False, indent=4)
-        #else:
-            #print('feature shorter than min length, not added')
+        else:
+            # feature dropped: give its points back to their previous segment, otherwise the next
+            # feature reuses the same segment id and its instance absorbs these points
+            for index, old in getattr(self, 'last_sample_backup', []):
+                self.seg_indices[index]=old
+        self.last_sample_backup=[]
    
  
     def save_part(self, filename): 
@@ -2157,6 +2165,10 @@ class TrainingPart:
    #     
    #     self.trim_part(trim_points, show_box=True)
         
+        # add noise and holes like the other part types (was missing for 3plateA only)
+        self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)    
+        self.delete_regions(self.part_cloud, num_regions=self.num_holes, min_radius=self.min_hole_radius, max_radius=self.max_hole_radius)
+
         # dimensions of feature bounding box based on weld geometry, REMOVE THIS SOON, NO MORE LEGS AND ROOTS
         #legy=np.asarray([self.t1, self.t2]).min()/2 # calculate leg from smallest thickness plate (ask SC about this)
         legy=self.w2*self.edge_fraction 

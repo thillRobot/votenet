@@ -126,6 +126,32 @@ def rotate_aligned_boxes(input_boxes, rot_mat):
     return np.concatenate([new_centers, new_lengths, sem_classes], axis=1)
 
 
+# depth frame (x, y, z) -> camera frame (x, -z, y), as flip_axis_to_camera() / get_3d_box() use
+_M_DEPTH2CAM = np.array([[1,0,0],[0,0,-1],[0,1,0]], dtype=float)
+
+def _wrap(a):
+    return (np.asarray(a)+np.pi)%(2*np.pi)-np.pi
+
+def compose_box_angles(angles, rot_angles):
+    """ New box angles after rotating the scene by rot_angles (points rotated as Rz@Ry@Rx@p).
+    Adding rot_angles to the box angles is only right for upright boxes; for tilted boxes
+    (e.g. vertical fillets with a 90 deg y angle) it tilts the box instead of spinning it.
+    Here the rotations are composed as matrices in the convention get_3d_box() uses:
+    R_cam = rotz(a[1]) @ roty(-a[2]) @ rotx(a[0]), and converted back to angles. """
+    from scipy.spatial.transform import Rotation
+    a = np.asarray(angles, dtype=float)
+    d = np.asarray(rot_angles, dtype=float)
+    if d[0]==0 and d[1]==0 and abs(_wrap(a[1]))<1e-6:   # upright box, pure z rotation: adding is exact
+        return a + d
+    R_cam = rotz(a[1]) @ roty(-a[2]) @ rotx(a[0])
+    A = rotz(d[2]) @ roty(d[1]) @ rotx(d[0])
+    R_new = _M_DEPTH2CAM @ A @ _M_DEPTH2CAM.T @ R_cam
+    e0, e1, e2 = Rotation.from_matrix(R_new).as_euler('xyz')   # R = Rz(e2) Ry(e1) Rx(e0)
+    candidates = [np.array([e0, e2, -e1]), np.array([e0+np.pi, e2+np.pi, -(np.pi-e1)])]
+    # pick the representation closest to the original angles (keeps labels consistent with un-augmented ones)
+    best = min(candidates, key=lambda c: np.abs(_wrap(c-a)).sum())
+    return a + _wrap(best-a)
+
 def rotate_oriented_boxes(input_boxes, rot_angles, show_boxes=False):
     
     output_boxes=[] 
@@ -149,7 +175,7 @@ def rotate_oriented_boxes(input_boxes, rot_angles, show_boxes=False):
         center = np.matmul(Ry, center)
         center = np.matmul(Rz, center)
 
-        angles=np.asarray(angles)+np.asarray(rot_angles)
+        angles=compose_box_angles(angles, rot_angles)
         
         #if sem_class==0: 
             #output_box=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]

@@ -6,7 +6,7 @@ points_dir='CustomFeatures/points'
 pcds_dir='CustomFeatures/pcds'
 sensor_data_dir='CustomFeatures/sensor_data/realsense_images'
 
-archive_file='2plateA_3plateA_3456parts_0position_0orientation.zip'
+archive_file='2plateA_3plateA_2304parts_0position_0orientation.zip' # 1152 param combos x 2 part types
 
 part_types=['2plate_partA', '3plate_partA']
 

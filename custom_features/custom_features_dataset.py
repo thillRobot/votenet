@@ -28,12 +28,15 @@ DC = CustomDatasetConfig()
 MAX_NUM_OBJ = 64
 MEAN_COLOR_RGB = np.array([109.8, 97.2, 83.8]) # where do these magic numbers come from?
 
+# dataset root (data/ and custom_*.txt), override with env var CUSTOM_FEATURES_DIR to use another copy
+DATASET_DIR = os.environ.get('CUSTOM_FEATURES_DIR', os.path.join(BASE_DIR, 'CustomFeatures'))
+
 class CustomFeaturesDataset(Dataset):
        
     def __init__(self, split_set='train', num_points=20000,
         use_color=False, use_height=False, augment=False, debug=False):
 
-        self.data_path = os.path.join(BASE_DIR, 'CustomFeatures/data')
+        self.data_path = os.path.join(DATASET_DIR, 'data')
         all_scan_names = list(set([os.path.basename(x)[0:19] \
             for x in os.listdir(self.data_path) if x.startswith('scene')]))
         #print('all_scan_names:', all_scan_names)
@@ -41,7 +44,7 @@ class CustomFeaturesDataset(Dataset):
         if split_set=='all':            
             self.scan_names = all_scan_names
         elif split_set in ['train', 'val', 'test']:
-            split_filenames = os.path.join(ROOT_DIR, 'custom_features/CustomFeatures',
+            split_filenames = os.path.join(DATASET_DIR,
                 'custom_{}.txt'.format(split_set))
             #print('split_filenames:', split_filenames)    
 

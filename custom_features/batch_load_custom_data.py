@@ -20,7 +20,7 @@ import argparse
 parser=argparse.ArgumentParser(
   prog='batch_load_custom_data',
   description='load dataset from custom_features/generate_dataset.py for votenet')
-parser.add_argument('--overwrite', type=bool, required=False)
+parser.add_argument('--overwrite', action='store_true', help='delete and rebuild the data folder')
 
 CUSTOM_DIR = 'CustomFeatures'
 TRAIN_SCAN_NAMES = [line.rstrip() for line in open(os.path.join(CUSTOM_DIR,'custom_train.txt'))]
@@ -47,7 +47,7 @@ def export_one_scan(scan_name, output_filename_prefix):
     pcd_vertices, semantic_labels, instance_labels, instance_bboxes, instance2semantic = \
         export(pcd_file, agg_file, seg_file, box_file, None)
        
-    mask = np.logical_not(np.in1d(semantic_labels, DONOTCARE_CLASS_IDS))
+    mask = np.logical_not(np.isin(semantic_labels, DONOTCARE_CLASS_IDS))
     pcd_vertices = np.asarray(pcd_vertices)[mask,:]
     semantic_labels = semantic_labels[mask]
     instance_labels = instance_labels[mask]
@@ -79,6 +79,7 @@ def batch_export():
         shutil.rmtree(OUTPUT_FOLDER)
         os.mkdir(OUTPUT_FOLDER)
     
+    failed=[]
     for scan_name in SCAN_NAMES:
         print('-'*20+'begin')
         print(datetime.datetime.now())
@@ -93,7 +94,12 @@ def batch_export():
         except Exception as e: 
             print(e)
             print('Failed export scan: %s'%(scan_name))            
+            failed.append(scan_name)
         print('-'*20+'done')
+    # fail loudly: a skipped scan leaves old files (or none) in the data folder while staying in the splits
+    if failed:
+        print('ERROR: %d scans failed to export: %s'%(len(failed), ' '.join(failed)))
+        sys.exit(1)
 
 if __name__=='__main__':    
     config=parser.parse_args()

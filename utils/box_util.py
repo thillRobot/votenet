@@ -395,3 +395,42 @@ if __name__=='__main__':
  #   inter, area = convex_hull_intersection(rect1, rect2)
  #   print((inter, area))
 
+
+
+def _box_halfspaces(c):
+    ''' Halfspaces A x + b <= 0 for the box with corners c (8,3), get_3d_box corner order. '''
+    o = c[0]
+    edges = [c[1]-c[0], c[3]-c[0], c[4]-c[0]]
+    H = []
+    for e in edges:
+        n = e/np.linalg.norm(e)
+        H.append(np.r_[-n, n.dot(o)])                 # n.(x-o) >= 0
+        H.append(np.r_[n, -n.dot(o) - n.dot(e)])      # n.(x-o) <= |e|
+    return np.array(H)
+
+
+def box3d_iou_oriented(corners1, corners2):
+    ''' Exact 3D IoU of two boxes with arbitrary 3D orientation (any roll/pitch/yaw).
+    box3d_iou only handles boxes rotated about the vertical axis; tilted boxes
+    (e.g. vertical fillets) come out as IoU 0 there.
+    Input: corners (8,3) in get_3d_box order.  Output: (iou3d, None) '''
+    from scipy.spatial import HalfspaceIntersection
+    from scipy.optimize import linprog
+    c1 = np.asarray(corners1, float); c2 = np.asarray(corners2, float)
+    lo = np.maximum(c1.min(0), c2.min(0)); hi = np.minimum(c1.max(0), c2.max(0))
+    if np.any(hi <= lo):
+        return 0.0, None
+    vol1 = ConvexHull(c1).volume; vol2 = ConvexHull(c2).volume
+    H = np.vstack([_box_halfspaces(c1), _box_halfspaces(c2)])
+    # Chebyshev centre: deepest interior point of the intersection
+    norm = np.linalg.norm(H[:, :3], axis=1)
+    res = linprog(np.r_[0, 0, 0, -1], A_ub=np.c_[H[:, :3], norm], b_ub=-H[:, 3],
+                  bounds=[(None, None)]*3 + [(0, None)], method='highs')
+    if not res.success or res.x[3] < 1e-9:
+        return 0.0, None
+    try:
+        pts = HalfspaceIntersection(H, res.x[:3]).intersections
+        inter = ConvexHull(pts).volume
+    except Exception:
+        return 0.0, None
+    return inter/(vol1 + vol2 - inter), None

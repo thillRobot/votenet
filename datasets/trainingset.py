@@ -509,7 +509,7 @@ class TrainingSet:
        
             part_set_num+=1 
             
-            if not (part_set_num % int(max_parts/display_interval)):
+            if not (part_set_num % max(1, int(max_parts/display_interval))):
                 percent_complete+=display_interval
                 print('Generated %d of %d total parts'%(part_set_num*len(params.part_types), 
                                                           max_parts*len(params.part_types)))
@@ -644,6 +644,10 @@ class TrainingSet:
         if shuffle:
             random.shuffle(shuffled_parts)
   
+        # write each split file fresh (they were appended to, so names from earlier runs stayed in the splits)
+        for split in ['train','val','test']:
+            open(os.path.join(self.data_dir, 'CustomFeatures/custom_%s.txt'%split), 'w', encoding="utf-8").close()
+
         for i,part in enumerate(shuffled_parts):
             
             if i<train_frac*len(shuffled_parts):
@@ -680,7 +684,7 @@ class TrainingSet:
         print('compressing dataset as: {}'.format(self.archive_file))
         zip_dirs=['pcds','points','labels'] # directories to add to archive 
         split_files=['custom_train.txt', 'custom_val.txt', 'custom_test.txt'] # the split files
-        pkg_files=['generate_dataset.py', 'params.py']   # scripts required to generate dataset                    
+        pkg_files=['trainingset.py', 'trainingpart.py', 'params.py']   # scripts required to generate dataset
         dataset_dir=os.path.join(self.data_dir,'CustomFeatures')
         archive_path=os.path.join(dataset_dir,self.archive_file) 
         with zipfile.ZipFile(archive_path,'w', zipfile.ZIP_DEFLATED) as zipf:
@@ -697,16 +701,13 @@ class TrainingSet:
               zipf.write(os.path.join(dataset_dir,file),file)
             
             # also save this script and the params.py file for records,  this uses a single walk, can we do this above?
-            for root, dirs, files in os.walk(os.environ['PWD']):
-                pkg_dir=os.path.relpath(root,os.environ['PWD']).split('/')[-1]
-                if pkg_dir=='custom_features':
-                    for file in files: 
-                        if file in pkg_files:
-                           zipf.write(os.path.join(root,file),os.path.join(pkg_dir,file))
+            script_dir=os.path.dirname(os.path.abspath(__file__))
+            for file in pkg_files:
+                zipf.write(os.path.join(script_dir,file),os.path.join('dataset_generation',file))
         
         # show the file size to confirm completion
         archive_bytes=os.stat(archive_path).st_size
-        print(f'archive file size: {archive_bytes/1e3:.2f} MB ({archive_bytes/1e9:.2f} GB)')
+        print(f'archive file size: {archive_bytes/1e6:.2f} MB ({archive_bytes/1e9:.2f} GB)')
         # this function is overly complicated, but fortunately is only has to run once at the end :)
 
 

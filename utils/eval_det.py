@@ -66,9 +66,11 @@ def get_iou(bb1, bb2):
     iou3d = calc_iou(bb1, bb2)
     return iou3d
 
-from box_util import box3d_iou
+from box_util import box3d_iou, box3d_iou_oriented
 def get_iou_obb(bb1,bb2):
-    iou3d, iou2d = box3d_iou(bb1,bb2)
+    # box3d_iou assumes boxes rotate only about the vertical axis, which scores
+    # tilted boxes (e.g. vertical fillets) as IoU 0; use the general version
+    iou3d, iou2d = box3d_iou_oriented(bb1,bb2)
     return iou3d
 
 def get_iou_main(get_iou_func, args):

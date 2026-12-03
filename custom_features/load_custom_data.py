@@ -119,6 +119,9 @@ def export(pcd_file, agg_file, seg_file, box_file, output_file=None, config=DATA
     # instance boxes do not need to be re-computed, can be loaded directly from file
     instance_bboxes = np.zeros((num_instances,10))
     lines = open(box_file).readlines()
+    if len(lines) != num_instances:
+        raise ValueError('%s has %d boxes but %s has %d instances (stale labels from an earlier run?)'
+                         %(box_file, len(lines), agg_file, num_instances))
     for idx,line in enumerate(lines):
         instance_bboxes[idx,0:9]=line.split(' ')[0:9]
         instance_bboxes[idx,9]=label_map[line.split(' ')[9].split('\n')[0]] # this last \n split is a hack
