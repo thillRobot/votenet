@@ -1,18 +1,153 @@
-# Deep Hough Voting for 3D Object Detection in Point Clouds
-Created by <a href="http://charlesrqi.com" target="_blank">Charles R. Qi</a>, <a href="https://orlitany.github.io/" target="_blank">Or Litany</a>, <a href="http://kaiminghe.com/" target="_blank">Kaiming He</a> and <a href="https://geometry.stanford.edu/member/guibas/" target="_blank">Leonidas Guibas</a> from <a href="https://research.fb.com/category/facebook-ai-research/" target="_blank">Facebook AI Research</a> and <a href="http://www.stanford.edu" target="_blank">Stanford University</a>.
+# FeatureNet: finding weld joints in 3D scans with VoteNet
 
-![teaser](https://github.com/facebookresearch/votenet/blob/master/doc/teaser.jpg)
+> Built on **[VoteNet](https://github.com/facebookresearch/votenet)** by
+> [Charles R. Qi](http://charlesrqi.com), Or Litany, Kaiming He and Leonidas Guibas (Facebook AI Research and
+> Stanford University). The network, training and evaluation code come from their repository; this project adds the
+> synthetic weld dataset, 3-angle box headings, augmentation for real depth-camera scans, and the real-scan tools.
+> Their original README is kept in [doc/votenet_README.md](doc/votenet_README.md).
 
-## Introduction
-This repository is code release for our ICCV 2019 paper (arXiv report [here](https://arxiv.org/pdf/1904.09664.pdf)).
+FeatureNet finds weld features (fillets and corners where plates meet) in point clouds from a depth camera
+(Intel RealSense). It is [VoteNet](https://github.com/facebookresearch/votenet) (Qi et al., ICCV 2019) trained on
+**synthetic** parts: plates and pipes are generated with known geometry, so every weld is labeled automatically,
+and the trained network is then used on real scans.
 
-Current 3D object detection methods are heavily influenced by 2D detectors. In order to leverage architectures in 2D detectors, they often convert 3D point clouds to regular grids (i.e., to voxel grids or to bird’s eye view images), or rely on detection in 2D images to propose 3D boxes. Few works have attempted to directly detect objects in point clouds. In this work, we return to first principles to construct a 3D detection pipeline for point cloud data and as generic as possible. However, due to the sparse nature of the data – samples from 2D manifolds in 3D space – we face a major challenge when directly predicting bounding box parameters from scene points: a 3D object centroid can be far from any surface point thus hard to regress accurately in one step. To address the challenge, we propose VoteNet, an end-to-end 3D object detection network based on a synergy of deep point set networks and Hough voting. Our model achieves state-of-the-art 3D detection on two large datasets of real 3D scans, ScanNet and SUN RGB-D with a simple design, compact model size and high efficiency. Remarkably, VoteNet outperforms previous methods by using purely geometric information without relying on color images.
+The method is described in our paper:
+**Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path Generation**,
+ASME IDETC/CIE 2025, Paper No. DETC2025-169761, V005T08A075 (10 pages).
+[doi:10.1115/DETC2025-169761](https://doi.org/10.1115/DETC2025-169761)
 
-In this repository, we provide VoteNet model implementation (with Pytorch) as well as data preparation, training and evaluation scripts on SUN RGB-D and ScanNet.
+![Synthetic training parts](results/figures/dataset_tiles.png)
+
+## What it detects
+
+Each detection is an oriented 3D box around one weld feature, with a class and a confidence.
+
+| class | where it occurs | box |
+|---|---|---|
+| `inside_fillet` | concave seam where two plates meet (the usual fillet weld) | long box along the seam |
+| `inside_corner` | where three plates meet | small cube at the corner |
+| `outside_fillet` | rounded outside edge of a plate | long thin box along the edge |
+| `outside_corner` | rounded outside corner of a plate | small cube |
+| `circular_fillet` | ring weld around the foot of a round pipe standing on a plate (new, tested on synthetic pipes only) | flat box around the ring |
+
+## Results
+
+On 20 real RealSense scans of welded 2- and 3-plate parts (31 weld joints), the best model (`w2b`) finds
+**31/31 joints** (5/5 vertical, 26/26 horizontal), and 41 of its 43 fillet boxes lie on a real joint.
+Joints are measured from the scans themselves (plane fits), so no hand labeling of the real data is needed.
+
+![Detections on real scans](results/figures/real_closeups.png)
+
+The scans above were cropped by hand. `scene_infer.py` removes that step: it finds the table, cuts out the objects
+standing on it, keeps the ones made of flat plates (or plates and a pipe), and runs the network on each object.
+On the 22 full scenes (33 joints) it finds **31-32/33 joints**.
+
+![Full-scene pipeline](results/figures/full_scene_pipeline.png)
+
+### Pipe-to-plate welds (new)
+
+A sixth class, `circular_fillet`, covers the ring weld where a round pipe (upright or tilted) meets a plate. On
+synthetic test parts it scores AP 0.98. With no real pipe scans yet, it was tested by placing synthetic pipe parts,
+thinned to scan density, on the real table scans: 11 of 12 rings found. The 6-class model still puts confident
+false rings on some real 3-plate parts, so the 5-class model remains the one to use for plate parts.
+Real scans of pipe welds are the next step.
+
+![Pipe detections](results/figures/pipe_closeups.png)
+
+Every experiment, with tables and the reasons behind each change, is in
+[results/README.md](results/README.md).
+
+## How it works
+
+1. **Generate synthetic parts** (`datasets/`). `trainingset.py` builds parts from plates (and pipes) over a grid of
+   sizes from `params.py`, samples points on their surfaces, adds noise, keeps only what one camera would see from a
+   random viewpoint, and writes a box label for every weld feature.
+2. **Convert** (`custom_features/batch_load_custom_data.py`) the labels to the arrays VoteNet reads.
+3. **Train** (`train.py --dataset custom`). Each sample is changed on load: random thinning (real scans are
+   4-5x sparser than the synthetic parts), jitter, small tilts, any rotation about vertical, scaling and shifting.
+4. **Use it** on real scans: hand-cropped (`real_infer.py`) or whole scenes (`scene_infer.py`).
+
+## Quick start
+
+### Setup
+Tested on Ubuntu 20.04 with an NVIDIA RTX 3070/3090. A Docker setup is in [docker/](docker). Otherwise install
+PyTorch with CUDA, then `pip install numpy open3d matplotlib plyfile opencv-python 'trimesh==2.35.39' 'networkx>=2.2,<2.3'`
+and build the PointNet++ layers:
+
+```
+cd pointnet2 && python setup.py install
+```
+
+### 1. Generate a dataset
+Set the part types, their mix and the size grid in `datasets/params.py` (`part_types`, `part_type_weights`,
+`param_indices`). The default makes about 2,100 parts (about 25 minutes).
+
+```
+export D=/path/to/new_dataset            # anywhere with a few GB free
+cd datasets && DATA_DIR=$D python trainingset.py
+cd $D && python /path/to/votenet/custom_features/batch_load_custom_data.py
+```
+
+This writes `$D/CustomFeatures/` with `labels/`, `points/`, `pcds/`, the converted `data/`, and the split lists
+`custom_train.txt`, `custom_val.txt`, `custom_test.txt`.
+
+### 2. Train and evaluate
+About one hour on one RTX 3090.
+
+```
+CUSTOM_FEATURES_DIR=$D/CustomFeatures python train.py --dataset custom --log_dir $D/log_train \
+    --batch_size 20 --num_point 40000 --max_epoch 180
+CUSTOM_FEATURES_DIR=$D/CustomFeatures python eval.py --dataset custom --checkpoint_path $D/log_train/checkpoint.tar \
+    --dump_dir $D/eval --num_point 40000 --cluster_sampling seed_fps --use_3d_nms --use_cls_nms --per_class_proposal
+```
+
+Load-time augmentation is set at the top of `custom_features/custom_features_dataset.py` (tilt, jitter, thinning;
+`AUG_TABLE_PROB` adds a synthetic table, off by default because it did not help).
+
+### 3. Run on real scans
+Scripts are in `results/scripts/`. Scans should be in the camera-to-table frame (table roughly level, z up),
+as the `*_transformed.pcd` files are.
+
+```
+# hand-cropped scans: draw the detections (CONF = confidence threshold)
+CONF=0.3 FILES="scan1_cropped.pcd scan2_cropped.pcd" python real_infer.py CKPT out.png
+
+# whole scenes: find the table, cut out the parts, detect on each part
+CONF=0.3 python scene_infer.py CKPT out.png scene1_transformed.pcd scene2_transformed.pcd
+
+# whole scenes with pipe parts (6-class model): grow objects through their thin base plates, allow smaller parts
+GROW=1 MIN_XY=5 python scene_infer.py CKPT out.png scene_transformed.pcd
+
+# score against weld joints measured from the scan planes
+CONF=0.3 python real_score.py CKPT
+```
+
+`make_figures.py` redraws the figures on this page.
+
+## Project layout
+
+| path | contents |
+|---|---|
+| `datasets/` | synthetic part generator: `trainingset.py` (driver), `trainingpart.py` (part geometry and labels), `params.py` |
+| `custom_features/` | dataset conversion, data loader with augmentation, class list and box sizes (`model_util_custom.py`) |
+| `models/`, `pointnet2/`, `utils/` | VoteNet network and PointNet++ layers (3 heading angles per box instead of 1) |
+| `train.py`, `eval.py`, `demo.py` | training, evaluation, single-file demo |
+| `results/` | experiment log ([README](results/README.md)), figures, and the real-scan scripts in `results/scripts/` |
+| `doc/notes.md` | earlier working notes, demo commands and meeting notes |
+| `doc/votenet_README.md` | the original VoteNet README (ScanNet / SUN RGB-D instructions) |
 
 ## Citation
 
-If you find our work useful in your research, please consider citing:
+If you use this work, please cite our paper:
+
+> Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path Generation.
+> ASME International Design Engineering Technical Conferences and Computers and Information in Engineering
+> Conference (IDETC/CIE 2025), Paper No. DETC2025-169761, V005T08A075, 10 pages.
+> https://doi.org/10.1115/DETC2025-169761
+
+## Credits
+
+Built on VoteNet by Charles R. Qi, Or Litany, Kaiming He and Leonidas Guibas:
 
     @inproceedings{qi2019deep,
         author = {Qi, Charles R and Litany, Or and He, Kaiming and Guibas, Leonidas J},
@@ -20,86 +155,3 @@ If you find our work useful in your research, please consider citing:
         booktitle = {Proceedings of the IEEE International Conference on Computer Vision},
         year = {2019}
     }
-
-## Installation
-
-Install [Pytorch](https://pytorch.org/get-started/locally/) and [Tensorflow](https://github.com/tensorflow/tensorflow) (for TensorBoard). It is required that you have access to GPUs. Matlab is required to prepare data for SUN RGB-D. The code is tested with Ubuntu 18.04, Pytorch v1.1, TensorFlow v1.14, CUDA 10.0 and cuDNN v7.4. Note: After a code update on 2/6/2020, the code is now also compatible with Pytorch v1.2+
-
-Compile the CUDA layers for [PointNet++](http://arxiv.org/abs/1706.02413), which we used in the backbone network:
-
-    cd pointnet2
-    python setup.py install
-
-To see if the compilation is successful, try to run `python models/votenet.py` to see if a forward pass works.
-
-Install the following Python dependencies (with `pip install`):
-
-    matplotlib
-    opencv-python
-    plyfile
-    'trimesh>=2.35.39,<2.35.40'
-    'networkx>=2.2,<2.3'
-
-## Run demo
-
-You can download pre-trained models and sample point clouds [HERE](https://drive.google.com/file/d/1oem0w5y5pjo2whBhAqTtuaYuyBu1OG8l/view?usp=sharing).
-Unzip the file under the project root path (`/path/to/project/demo_files`) and then run:
-
-    python demo.py
-
-The demo uses a pre-trained model (on SUN RGB-D) to detect objects in a point cloud from an indoor room of a table and a few chairs (from SUN RGB-D val set). You can use 3D visualization software such as the [MeshLab](http://www.meshlab.net/) to open the dumped file under `demo_files/sunrgbd_results` to see the 3D detection output. Specifically, open `***_pc.ply` and `***_pred_confident_nms_bbox.ply` to see the input point cloud and predicted 3D bounding boxes.
-
-You can also run the following command to use another pretrained model on a ScanNet:
-
-    python demo.py --dataset scannet --num_point 40000
-
-Detection results will be dumped to `demo_files/scannet_results`.
-
-## Training and evaluating
-
-### Data preparation
-
-For SUN RGB-D, follow the [README](https://github.com/facebookresearch/votenet/blob/master/sunrgbd/README.md) under the `sunrgbd` folder.
-
-For ScanNet, follow the [README](https://github.com/facebookresearch/votenet/blob/master/scannet/README.md) under the `scannet` folder.
-
-### Train and test on SUN RGB-D
-
-To train a new VoteNet model on SUN RGB-D data (depth images):
-
-    CUDA_VISIBLE_DEVICES=0 python train.py --dataset sunrgbd --log_dir log_sunrgbd
-
-You can use `CUDA_VISIBLE_DEVICES=0,1,2` to specify which GPU(s) to use. Without specifying CUDA devices, the training will use all the available GPUs and train with data parallel (Note that due to I/O load, training speedup is not linear to the nubmer of GPUs used). Run `python train.py -h` to see more training options (e.g. you can also set `--model boxnet` to train with the baseline BoxNet model).
-While training you can check the `log_sunrgbd/log_train.txt` file on its progress, or use the TensorBoard to see loss curves.
-
-To test the trained model with its checkpoint:
-
-    python eval.py --dataset sunrgbd --checkpoint_path log_sunrgbd/checkpoint.tar --dump_dir eval_sunrgbd --cluster_sampling seed_fps --use_3d_nms --use_cls_nms --per_class_proposal
-
-Example results will be dumped in the `eval_sunrgbd` folder (or any other folder you specify). You can run `python eval.py -h` to see the full options for evaluation. After the evaluation, you can use MeshLab to visualize the predicted votes and 3D bounding boxes (select wireframe mode to view the boxes).
-Final evaluation results will be printed on screen and also written in the `log_eval.txt` file under the dump directory. In default we evaluate with both AP@0.25 and AP@0.5 with 3D IoU on oriented boxes. A properly trained VoteNet should have around 57 mAP@0.25 and 32 mAP@0.5.
-
-### Train and test on ScanNet
-
-To train a VoteNet model on Scannet data (fused scan):
-
-    CUDA_VISIBLE_DEVICES=0 python train.py --dataset scannet --log_dir log_scannet --num_point 40000
-
-To test the trained model with its checkpoint:
-
-    python eval.py --dataset scannet --checkpoint_path log_scannet/checkpoint.tar --dump_dir eval_scannet --num_point 40000 --cluster_sampling seed_fps --use_3d_nms --use_cls_nms --per_class_proposal
-
-Example results will be dumped in the `eval_scannet` folder (or any other folder you specify). In default we evaluate with both AP@0.25 and AP@0.5 with 3D IoU on axis aligned boxes. A properly trained VoteNet should have around 58 mAP@0.25 and 35 mAP@0.5.
-
-### Train on your own data
-
-[For Pro Users] If you have your own dataset with point clouds and annotated 3D bounding boxes, you can create a new dataset class and train VoteNet on your own data. To ease the proces, some tips are provided in this [doc](https://github.com/facebookresearch/votenet/blob/master/doc/tips.md).
-
-## Acknowledgements
-We want to thank Erik Wijmans for his PointNet++ implementation in Pytorch ([original codebase](https://github.com/erikwijmans/Pointnet2_PyTorch)).
-
-## License
-votenet is relased under the MIT License. See the [LICENSE file](https://arxiv.org/pdf/1904.09664.pdf) for more details.
-
-## Change log
-10/20/2019: Fixed a bug of the 3D interpolation customized ops (corrected gradient computation). Re-training the model after the fix slightly improves mAP (less than 1 point).

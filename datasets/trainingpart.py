@@ -72,7 +72,8 @@ class_colors={'inside_fillet':hex_to_rgb(IBM_COLORS['blue40']),
               'outside_fillet':hex_to_rgb(IBM_COLORS['green40']), 
               'inside_corner':hex_to_rgb(IBM_COLORS['red40']),
               'outside_corner':hex_to_rgb(IBM_COLORS['purple40']),
-              'inside_outside_corner':hex_to_rgb(IBM_COLORS['teal40'])}
+              'inside_outside_corner':hex_to_rgb(IBM_COLORS['teal40']),
+              'circular_fillet':hex_to_rgb(IBM_COLORS['magenta40'])}
 
 
 
@@ -109,7 +110,7 @@ class TrainingPart:
         self.archive_file=params.archive_file
 
         # class names to be used by VoteNet (FeatureNet), to params.py also
-        self.feature_classes=['inside_corner', 'outside_corner', 'inside_outside_corner', 'inside_fillet', 'outside_fillet']        
+        self.feature_classes=['inside_corner', 'outside_corner', 'inside_outside_corner', 'inside_fillet', 'outside_fillet', 'circular_fillet']        
         
         # segmentation labels are kept in a segmentation file, custom votenet dataloader requires instance segmentation labels
         self.part_segments=[]
@@ -870,6 +871,148 @@ class TrainingPart:
       
         return self.part_items
     
+
+    def add_points(self, pts):
+        ''' add raw points (N x 3) to the part cloud as unannotated points '''
+        cloud = o3d.geometry.PointCloud()
+        cloud.points = o3d.utility.Vector3dVector(np.asarray(pts, dtype=float))
+        self.part_cloud = combine_pointclouds(self.part_cloud, cloud)
+        self.part_segments.append(cloud)
+        self.seg_indices.extend([0]*len(pts))
+
+    def create_pipe_partA(self, position=(0,0,0), orientation=(0,0,0), scale=1, filename='use_part_name'):
+        ''' a round pipe welded to a flat plate, standing straight up or tilted (10-40 deg about the plate x
+        or y axis). the weld is a concave fillet running all the way around the pipe base.
+        label: one circular_fillet box around the whole ring (only the visible part in single-view mode).
+        the box lies flat on the plate: ring diameter (+ flat margin) wide, fillet leg (+ margin) tall,
+        heading 0 (the ring looks the same rotated about the pipe axis).
+        plate: l1 x w1 x t1 from the params; pipe radius, wall, height, tilt and position are random '''
+
+        self.part_type='pipeA'
+        self.part_name='%06d_%s'%(self.part_set_num, self.part_type)
+        self.max_plates=1
+        if filename=='use_part_name':
+            filename='scene%s'%(self.part_name)
+
+        rng=np.random
+        L, W, T = self.l1, self.w1, self.t1
+        d = self.point_density
+        R_max = max(0.5, min(3.0, min(L, W)/2 - self.fillet_radius - 0.5))
+        R = rng.uniform(0.5, R_max)                     # pipe outer radius
+        wall = max(0.1, rng.uniform(0.1, 0.3)*R)        # wall thickness
+        rf = min(self.fillet_radius, max(0.3, 0.75*R))  # fillet leg, smaller on thin pipes
+        Ri = R - wall
+        H = rng.uniform(2.0, 8.0)                       # pipe length along its axis
+        tilt = 0.0 if rng.random() < 0.5 else np.radians(rng.uniform(10, 40))
+        tilt_axis = rng.randint(2)                      # tilt about x (0) or y (1): ring stays axis aligned
+        # pipe axis direction u and the two cross-section directions e1, e2
+        if tilt_axis == 0:
+            u = np.array([0, -np.sin(tilt), np.cos(tilt)]); e1 = np.array([1.0, 0, 0]); e2 = np.cross(u, e1)
+        else:
+            u = np.array([np.sin(tilt), 0, np.cos(tilt)]); e2 = np.array([0, 1.0, 0]); e1 = np.cross(e2, u)
+        # footprint on the plate is an ellipse with semi-axes R (along the untilted axis) and R/cos(tilt)
+        reach = np.array([R, R]); reach[1-tilt_axis] = R/np.cos(tilt)
+        reach = reach + rf + 0.3
+        lo = reach; hi = np.array([L, W]) - reach
+        c = np.array([rng.uniform(lo[0], max(lo[0], hi[0])), rng.uniform(lo[1], max(lo[1], hi[1])), T])  # axis meets the plate top here
+
+        def to_pipe(p):
+            q = p - c
+            s = q @ u                                    # along the axis from the plate top
+            rr = q - np.outer(s, u)
+            return s, np.linalg.norm(rr, axis=1), np.arctan2(rr @ e2, rr @ e1)
+
+        def base(psi, r):
+            # point of the pipe surface of radius r at angle psi that lies on the plate top (z = T)
+            v = np.cos(psi)[:,None]*e1 + np.sin(psi)[:,None]*e2
+            s0 = -(r*(v @ np.array([0, 0, 1.0])))/u[2]
+            return c + r*v + s0[:,None]*u, s0
+
+        # plate, without its top inside the pipe wall and under the fillet (those are pipe/weld surfaces)
+        self.add_plate(size=(L, W, T), position=(0,0,0), orientation=(0,0,0))
+        p = np.asarray(self.part_cloud.points)
+        top = p[:,2] > T-1e-6
+        s_, r_, _ = to_pipe(p)
+        under = top & (r_ > Ri) & (r_ < R + 0.9*rf)
+        keep = np.nonzero(~under)[0]
+        self.part_cloud = self.part_cloud.select_by_index(keep.tolist())
+        self.seg_indices = [self.seg_indices[i] for i in keep]
+
+        # pipe surfaces: outer wall above the fillet, inner wall above the plate, top rim
+        n = int(d*2*np.pi*R*H)
+        psi = rng.uniform(0, 2*np.pi, n); _, s0 = base(psi, R); s = rng.uniform(0, H, n)
+        v = np.cos(psi)[:,None]*e1 + np.sin(psi)[:,None]*e2
+        ok = s > s0 + 0.9*rf                            # above the fillet top
+        outer = c + R*v + s[:,None]*u
+        self.add_points(outer[ok])
+        n = int(d*2*np.pi*Ri*H)
+        psi = rng.uniform(0, 2*np.pi, n); _, s0 = base(psi, Ri); s = rng.uniform(0, H, n)
+        v = np.cos(psi)[:,None]*e1 + np.sin(psi)[:,None]*e2
+        inner = c + Ri*v + s[:,None]*u
+        self.add_points(inner[s > s0])
+        n = int(d*np.pi*(R*R-Ri*Ri))
+        psi = rng.uniform(0, 2*np.pi, n); rr = np.sqrt(rng.uniform(Ri*Ri, R*R, n))
+        v = np.cos(psi)[:,None]*e1 + np.sin(psi)[:,None]*e2
+        self.add_points(c + rr[:,None]*v + H*u)
+
+        # fillet: concave quarter round from the plate (rf out from the pipe) up to the pipe wall (rf up the axis),
+        # swept around the footprint; a = outward direction in the plate, b = up the pipe wall
+        m = 720
+        ps = np.linspace(0, 2*np.pi, m, endpoint=False)
+        E, _ = base(ps, R)
+        tang = np.roll(E, -1, 0) - np.roll(E, 1, 0)
+        a = np.cross(tang, [0, 0, 1.0]); a /= np.linalg.norm(a, axis=1, keepdims=True)
+        a *= np.sign(np.sum(a*(E-c), axis=1))[:,None]   # point away from the pipe
+        perim = np.sum(np.linalg.norm(np.roll(E, -1, 0)-E, axis=1))
+        n = int(d*perim*rf*np.pi/2)
+        k = rng.randint(m, size=n); th = rng.uniform(0, np.pi/2, n)
+        ctr = E[k] + rf*a[k] + rf*u
+        fil = ctr - rf*(np.cos(th)[:,None]*u + np.sin(th)[:,None]*a[k])
+        self.add_points(fil)
+
+        # occluders for single-view mode: the pipe as an open tube (outer and inner walls), slightly inside the surfaces
+        def tube(r, s_lo):
+            k = 64; ang = np.linspace(0, 2*np.pi, k, endpoint=False)
+            v = np.cos(ang)[:,None]*e1 + np.sin(ang)[:,None]*e2
+            verts = np.concatenate([c + r*v + s_lo*u, c + r*v + H*u])
+            tri = [[i, (i+1)%k, k+i] for i in range(k)] + [[(i+1)%k, k+(i+1)%k, k+i] for i in range(k)]
+            mesh = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(verts), o3d.utility.Vector3iVector(np.array(tri)))
+            return mesh
+        s_lo = -R*np.tan(tilt) - 0.1
+        self.occluders = getattr(self, 'occluders', []) + [tube(R-0.06, s_lo), tube(Ri+0.06, s_lo)]
+        self.part_items.append(o3d.geometry.LineSet.create_from_triangle_mesh(tube(R, 0)))
+
+        self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)
+        self.delete_regions(self.part_cloud, num_regions=self.num_holes, min_radius=self.min_hole_radius, max_radius=self.max_hole_radius)
+        self.apply_single_view()
+
+        # label: points of the weld and the flat strips next to it (fillet_edge_fraction*rf on the plate and up the pipe)
+        e = rf*(1+self.fillet_edge_fraction)
+        p = np.asarray(self.part_cloud.points)
+        s_, r_, ps_ = to_pipe(p)
+        _, s0 = base(ps_, R)
+        h_plate = p[:,2] - T                            # height above the plate top
+        h_pipe = s_ - s0                                # distance up the pipe wall from its foot
+        ring = (h_plate > -0.15) & (r_ > R - 0.5*wall) & (h_pipe < e) & (r_ < R + e)
+        ring &= (h_plate < e + 0.15)
+        idx = np.nonzero(ring)[0]
+        if len(idx) > 0:
+            self.last_sample_backup = [(i, self.seg_indices[i]) for i in idx]
+            for i in idx:
+                self.seg_indices[i] = self.feature_num+1
+            fc = o3d.geometry.PointCloud(); fc.points = o3d.utility.Vector3dVector(p[idx])
+            fb = o3d.geometry.AxisAlignedBoundingBox.create_from_points(fc.points)
+            self.add_feature(fb, fc, 'circular_fillet', position=position, orientation=orientation, feature_orientation=(0,0,0))
+
+        for item in self.part_items:
+            Rm = item.get_rotation_matrix_from_xyz(orientation)
+            item.rotate(Rm, center=(0,0,0)); item.translate(position)
+        Rm = self.part_cloud.get_rotation_matrix_from_xyz(orientation)
+        self.part_cloud.rotate(Rm, center=(0,0,0)); self.part_cloud.translate(position)
+        self.pipe_info = dict(R=R, wall=wall, H=H, tilt_deg=float(np.degrees(tilt)), tilt_axis=int(tilt_axis), center=c.tolist(), rf=rf)
+        self.save_part(filename)
+        self.part_num += 1
+        return self.part_items
 
     def create_1plate_partB(self, position=(0,0,0), orientation=(0,0,0), scale=1, filename='use_part_name'):
 

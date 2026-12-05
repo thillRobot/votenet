@@ -6,18 +6,19 @@ points_dir='CustomFeatures/points'
 pcds_dir='CustomFeatures/pcds'
 sensor_data_dir='CustomFeatures/sensor_data/realsense_images'
 
-archive_file='1plateA_2plateA_3plateA_weighted_0position_0orientation.zip' # 486 param combos, part_type_weights
+archive_file='1plateA_2plateA_3plateA_pipeA_weighted_0position_0orientation.zip' # 486 param combos, part_type_weights, pipes
 
-part_types=['1plate_partA', '2plate_partA', '3plate_partA']
+part_types=['1plate_partA', '2plate_partA', '3plate_partA', 'pipe_partA']
 # expected copies of each part type per parameter combo (default 1). Fewer 1plate parts (outside features are
 # not in the real scans) and more 3plate parts (the only source of vertical fillets): 2026-12-05
-part_type_weights={'1plate_partA':0.25, '2plate_partA':1.0, '3plate_partA':2.0}
+part_type_weights={'1plate_partA':0.25, '2plate_partA':1.0, '3plate_partA':2.0, 'pipe_partA':1.0}  # pipe on a plate, circular_fillet: 2026-12-05
 
 feature_classes=['inside_fillet', 
                  'outside_fillet', 
                  'inside_corner', 
                  'outside_corner',
-                 'inside_outside_corner']
+                 'inside_outside_corner',
+                 'circular_fillet']
 
 # parameters for part generation: 
 # l1, l2, l3, w1, w2, w3, t1, t2, t3, (th12, th13, of12), roll, pitch, yaw

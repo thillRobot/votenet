@@ -18,14 +18,14 @@ from box_util import rotx, roty, rotz
 
 class CustomDatasetConfig(object):
     def __init__(self):
-        self.num_class = 5
+        self.num_class = 6
         self.num_heading_bin = 12 # previously used 36 -> 10 deg heading bins
-        self.num_size_cluster = 5
+        self.num_size_cluster = 6
 
-        self.type2class={'inside_corner':0, 'outside_corner':1, 'inside_outside_corner':2, 'inside_fillet':3, 'outside_fillet':4 }
+        self.type2class={'inside_corner':0, 'outside_corner':1, 'inside_outside_corner':2, 'inside_fillet':3, 'outside_fillet':4, 'circular_fillet':5 }
         self.class2type = {self.type2class[t]:t for t in self.type2class}
         
-        self.classids = np.array([1,2,3,4,5]) # do not use 0, 0 is for unallocated instances
+        self.classids = np.array([1,2,3,4,5,6]) # do not use 0, 0 is for unallocated instances
         self.id2class = {classid: i for i,classid in enumerate(list(self.classids))}
 
         #self.mean_size_arr = np.load(os.path.join(ROOT_DIR,'scannet/meta_data/scannet_means.npz'))['arr_0']
@@ -35,6 +35,7 @@ class CustomDatasetConfig(object):
                                         [ 2.0, 2.0, 2.0 ],  # inside_outside_corner
                                         [ 5.0, 1.0, 1.0 ],  # inside_fillet
                                         [ 5.0, 0.2, 0.2 ],  # outside_fillet (rounded 1plateA edges, ~0.2 cross-section)
+                                        [ 2.5, 2.5, 0.7 ],  # circular_fillet (ring around a pipe base: diameter + margins, leg + margin)
                                         ])
 
         print('mean_size_arr:', type(self.mean_size_arr))
@@ -42,6 +43,22 @@ class CustomDatasetConfig(object):
         self.type_mean_size = {}
         for i in range(self.num_size_cluster):
             self.type_mean_size[self.class2type[i]] = self.mean_size_arr[i,:]
+
+    def match_checkpoint(self, state_dict):
+        """ shrink the class list to the number of classes a checkpoint was trained with (older checkpoints have
+        5 classes, before circular_fillet). the class count comes from the proposal head's output size:
+        2+3 + 6*num_heading_bin + 5*num_class (num_size_cluster == num_class). returns the number of classes """
+        out = state_dict['pnet.conv3.weight'].shape[0]
+        n = (out - 5 - 6*self.num_heading_bin)//5
+        if n < self.num_class:
+            self.num_class = self.num_size_cluster = n
+            self.mean_size_arr = self.mean_size_arr[:n]
+            self.type2class = {t:c for t,c in self.type2class.items() if c < n}
+            self.class2type = {c:t for t,c in self.type2class.items()}
+            self.classids = self.classids[:n]
+            self.id2class = {classid: i for i,classid in enumerate(list(self.classids))}
+            self.type_mean_size = {self.class2type[i]: self.mean_size_arr[i,:] for i in range(n)}
+        return n
 
     def angle2class(self, angle):
         ''' Convert continuous angle to discrete class

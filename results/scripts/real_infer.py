@@ -7,16 +7,16 @@ from ap_helper import parse_predictions, flip_axis_to_depth
 from model_util_custom import CustomDatasetConfig
 import votenet
 ckpt, outpng = sys.argv[1], sys.argv[2]; CONF=float(os.environ.get('CONF',0.3)); NPT=int(sys.argv[3]) if len(sys.argv)>3 else 40000
-cfg=CustomDatasetConfig()
+cfg=CustomDatasetConfig(); _sd=torch.load(ckpt)['model_state_dict']; cfg.match_checkpoint(_sd)  # 5-class checkpoints too
 net=votenet.VoteNet(num_class=cfg.num_class,num_heading_bin=cfg.num_heading_bin,num_size_cluster=cfg.num_size_cluster,
     mean_size_arr=cfg.mean_size_arr,num_proposal=256,input_feature_dim=1,vote_factor=1,sampling='seed_fps').cuda()
-net.load_state_dict(torch.load(ckpt)['model_state_dict']); net.eval()
+net.load_state_dict(_sd); net.eval()
 conf=dict(remove_empty_box=True,use_3d_nms=True,nms_iou=0.25,use_old_type_nms=False,cls_nms=True,per_class_proposal=True,conf_thresh=CONF,dataset_config=cfg)
 SRC=os.environ.get('SCANS','/votenet/custom_features/CustomFeatures/sensor_data/realsense_images'); import json; JNT=json.load(open('/home/votenet_ws/real_scans_200_realsense/joints.json')); names=[os.path.basename(x) for x in glob.glob('/votenet/custom_features/CustomFeatures/sensor_data/realsense_images/*_transformed_cropped.pcd') if 'clutter' not in x]; files=sorted(os.path.join(SRC,n) for n in names)
 if os.environ.get('FILES'): files=os.environ['FILES'].split()  # explicit scan list
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from real_joints import joints as find_joints
 NC=5 if len(files)>6 else len(files); NR=-(-len(files)//NC)
-col={'inside_fillet':'purple','outside_fillet':'magenta','inside_corner':'blue','outside_corner':'teal'}
+col={'inside_fillet':'purple','outside_fillet':'magenta','inside_corner':'blue','outside_corner':'teal','inside_outside_corner':'gray','circular_fillet':'orange'}
 fig=plt.figure(figsize=(4.8*NC,4.4*NR+0.8)); np.random.seed(0)
 for k,f in enumerate(files):
     p=np.asarray(o3d.io.read_point_cloud(f).points)

@@ -22,10 +22,10 @@ if not os.path.exists(JF):
     json.dump(J,open(JF,'w'),indent=1)
 J=json.load(open(JF))
 ckpt=sys.argv[1]; NPT=int(sys.argv[2]) if len(sys.argv)>2 else 40000
-cfg=CustomDatasetConfig()
+cfg=CustomDatasetConfig(); _sd=torch.load(ckpt)['model_state_dict']; cfg.match_checkpoint(_sd)  # 5-class checkpoints too
 net=votenet.VoteNet(num_class=cfg.num_class,num_heading_bin=cfg.num_heading_bin,num_size_cluster=cfg.num_size_cluster,
     mean_size_arr=cfg.mean_size_arr,num_proposal=256,input_feature_dim=1,vote_factor=1,sampling='seed_fps').cuda()
-net.load_state_dict(torch.load(ckpt)['model_state_dict']); net.eval()
+net.load_state_dict(_sd); net.eval()
 conf=dict(remove_empty_box=True,use_3d_nms=True,nms_iou=0.25,use_old_type_nms=False,cls_nms=True,per_class_proposal=True,conf_thresh=0.05,dataset_config=cfg)
 def axis(c):
     E=[c[1]-c[0],c[3]-c[0],c[4]-c[0]]; e=max(E,key=np.linalg.norm); return e/np.linalg.norm(e), np.linalg.norm(e)

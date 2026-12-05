@@ -9,6 +9,7 @@ An axis aligned bounding box is parameterized by (cx,cy,cz) and (dx,dy,dz)
 where (cx,cy,cz) is the center point of the box, dx is the x-axis length of the box.
 """
 import os
+import re
 import sys
 import numpy as np
 from torch.utils.data import Dataset
@@ -37,6 +38,7 @@ AUG_JITTER_MAX=0.03          # max per-point gaussian noise sigma, drawn per loa
 AUG_DROPOUT_PROB=0.7         # chance of thinning a part ...
 AUG_DROPOUT_KEEP=(0.15,1.0)  # ... to this fraction of its points (200 -> 30..200 pts/unit^2)
 AUG_TABLE_PROB=float(os.environ.get('AUG_TABLE_PROB',0.0))  # chance of putting the part on a synthetic table (0 = off), so scans need no cropping
+CIRCULAR_FILLET_ID=6  # label id of circular_fillet (load_custom_data.py label_map)
 AUG_TABLE_MARGIN=tuple(float(v) for v in os.environ.get('AUG_TABLE_MARGIN','2.0,20.0').split(','))  # table extends this far beyond the part on each side (real tables ~46-50 x 38-44, parts ~10)
 
 def add_table(point_cloud, instance_labels, semantic_labels, pcl_color, margin=AUG_TABLE_MARGIN, cell=0.25, max_points=None):
@@ -80,7 +82,8 @@ class CustomFeaturesDataset(Dataset):
         use_color=False, use_height=False, augment=False, debug=False):
 
         self.data_path = os.path.join(DATASET_DIR, 'data')
-        all_scan_names = list(set([os.path.basename(x)[0:19] \
+        # scene name = file name without its _bbox/_vert/_ins_label/_sem_label.npy suffix (names differ in length)
+        all_scan_names = list(set([re.sub(r'_(bbox|vert|ins_label|sem_label)\.npy$', '', os.path.basename(x)) \
             for x in os.listdir(self.data_path) if x.startswith('scene')]))
         #print('all_scan_names:', all_scan_names)
 
@@ -295,6 +298,20 @@ class CustomFeaturesDataset(Dataset):
             print('showing boexs after augmentation')
             show_oriented_boxes(target_bboxes, point_cloud)
         
+        # circular_fillet rings look the same rotated about their own axis: keep their z heading in a fixed
+        # range so the network is not asked for a meaningless angle. near-round rings: modulo 90 deg (dx, dy
+        # swapped on odd quarter turns); oval rings (tilted pipes): modulo 180 deg. exact for an untilted box,
+        # off by at most the small (+-5 deg) load-time tilt otherwise
+        for i in range(instance_bboxes.shape[0]):
+            if target_bboxes[i,9] == CIRCULAR_FILLET_ID:
+                dx, dy = target_bboxes[i,3], target_bboxes[i,4]
+                if abs(dx-dy) <= 0.15*max(dx, dy):
+                    k = int(np.round(target_bboxes[i,8]/(np.pi/2)))
+                    target_bboxes[i,8] -= k*np.pi/2
+                    if k % 2: target_bboxes[i,3], target_bboxes[i,4] = dy, dx
+                else:
+                    target_bboxes[i,8] -= np.round(target_bboxes[i,8]/np.pi)*np.pi
+
         # compute votes *AFTER* augmentation
         # Note: since there's no map between bbox instance labels and
         # pc instance_labels (it had been filtered 

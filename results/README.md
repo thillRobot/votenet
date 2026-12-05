@@ -160,3 +160,57 @@ Full scenes with `scene_infer.py` (default settings; `PAD` = units of table kept
 | 2 | 26/33 | 48/74 | 24/33 | 34/50 |
 
 w2b with the table removed is still best (31-32/33 between runs). Keeping the table hurts w2b and does not make t2 better.
+
+## Pipe-to-plate welds: circular_fillet class (2026-12-05)
+New 6th class `circular_fillet`: the weld ring around the base of a round pipe standing on a plate.
+- Generator: `create_pipe_partA` in `datasets/trainingpart.py`. Plate from the usual params; pipe outer radius
+  0.5-3, wall 10-30% of the radius, length 2-8, upright (half) or tilted 10-40 deg about the plate x or y axis, random
+  spot on the plate. Concave fillet swept around the pipe foot (leg = fillet_radius, at most 0.75x the pipe radius).
+  The pipe is an open tube in single-view mode (back half of the ring hidden, as from a real camera).
+- Label: one box per ring, flat on the plate, covering the ring plus flat strips (1.5x the leg) on the plate and
+  up the pipe; heading 0. The loader keeps the ring's z heading in +-45 deg (round) or +-90 deg (oval), since a ring
+  looks the same turned about its axis. Mean size 2.5 x 2.5 x 0.7.
+- Dataset `/home/votenet_ws/data_p1_20261205`: same 486 parameter combos, pipe weight 1.0 -> 2093 scenes,
+  486 pipe parts. Example parts: `synthetic_pipe_examples.png`.
+- Also changed: the loader no longer assumes 19-character scene names (pipeA names are shorter); the result
+  scripts read the class count from the checkpoint, so 5-class checkpoints (w2b etc.) still work;
+  `scene_infer.py` also accepts objects made of planes plus one cylinder (`PIPES=1`, default; the real-scene score is
+  unchanged at 32/33).
+- Test without real pipe scans: `/home/votenet_ws/pipe_scenes` = 12 real table scenes with one synthetic pipe part
+  each, thinned to scan density (~45 pts/unit^2) with noise and random yaw; `RINGS=.../rings.json` makes
+  `scene_infer.py` score rings (found if a circular_fillet box center is within 30% of the ring width and its
+  width is 0.5-2x the true width).
+- Run p1 (`/home/votenet_ws/data_p1_20261205/log_train_p1`, 6 classes, same training settings as w2b):
+
+| test | p1 | w2b (5 classes) |
+|---|---|---|
+| synthetic test set, circular_fillet AP@0.25 / AP@0.5 | 0.98 / 0.85 (recall 0.98 / 0.90) | - |
+| synthetic, inside_fillet AP@0.25 | 0.63 | 0.64 |
+| hand-cropped real scans: joints found | 30/31 (5/5 vertical), 43/52 boxes on a joint | 31/31, 41/43 |
+| full real scenes (`scene_infer.py` defaults): joints | 29-30/33 | 31-32/33 |
+| pipe test scenes: rings found (see settings below) | 11/12, 12/13 ring boxes on a ring | - |
+| real clutter scenes (no pipes): false ring boxes | on the 3-plate part in 2-3 of 6 scenes | - |
+
+- Building the pipe test scenes took three fixes to `make_pipe_scenes.py` (scratchpad): the table extent must be the
+  largest piece of the table plane (else pipes landed off the table); parts must sit on the fitted plane (tables
+  are tilted up to ~6 deg); and a synthetic part's plate bottom is z=0, not its lowest point (single view hides
+  the underside, so the lowest points are the plate top; placing those on the table sank the plate).
+- `scene_infer.py` for pipes: the pipe parts' base plates are thin (0.31-0.375) and sit below the 0.5 cut, so the
+  object was only the tube. New option `GROW=1` adds the low points (LOW=0.2 .. 0.5) connected to the object
+  through other low points < 0.5 apart, so the whole base plate comes back, and checks `MIN_PTS` after growing.
+  `CONF_RING` (0.85) is a separate threshold for circular_fillet: on the pipe scenes true rings scored 0.89-1.0
+  and false ones (on plate parts) 0.38-0.83 except one at 0.97 (tuned on these 12 scenes only).
+  Pipe-scene result 11/12 uses `GROW=1 MIN_XY=5` (the synthetic plates are 5-12 long; with MIN_XY=9: 7/12).
+  `GROW` stays off by default: on the plate scenes it scores the same within run-to-run noise (w2b 30/33) but in
+  one clutter scene it lost the part.
+- Status: rings on synthetic pipes are found reliably, but p1 is slightly worse than w2b on the plate scans and
+  makes confident false rings on real 3-plate parts. Use w2b for plate parts. There are no real pipe scans yet;
+  a few RealSense scans of pipe-to-plate welds are needed to know if the ring class works on real data.
+- Figure: `results/figures/pipe_closeups.png` (p1, GROW=1, MIN_XY=5, ring threshold 0.85).
+
+## Figures for the front page (top-level README.md)
+`results/scripts/make_figures.py` writes `results/figures/`:
+- `dataset_tiles.png`: 6 random parts of each type from the p1 dataset, with their label boxes
+- `real_closeups.png`: w2b detections on 6 hand-cropped RealSense scans, with the joints measured from the scan planes
+- `full_scene_pipeline.png`: raw scene -> objects on the table (kept/dropped) -> detections, 3plateA_fig4
+- `pipe_closeups.png`: p1 circular_fillet detections on 6 of the pipe test scenes

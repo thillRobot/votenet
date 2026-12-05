@@ -86,7 +86,7 @@ class TrainingSet:
         
         self.part_type=part_type # this may be unused
         # define the names of the different types of parts (not feature classes), should be in params.py?
-        self.part_types=['1plateA', '1plateB', '1plateC', '2plateA', '3plateA', '5plateA']       
+        self.part_types=['1plateA', '1plateB', '1plateC', '2plateA', '3plateA', '5plateA', 'pipeA']       
         self.all_parts=[]
 
         self.square_corners=True # equal aspect ratio on feature bounding boxes, should be in params.py for sure
@@ -100,7 +100,7 @@ class TrainingSet:
         self.labels_file='labels.txt'      # tmp name only, this may be unused
         self.archive_file=params.archive_file
         # class names to be used by VoteNet (FeatureNet), to params.py also
-        self.feature_classes=['inside_corner', 'outside_corner', 'inside_outside_corner', 'inside_fillet', 'outside_fillet']        
+        self.feature_classes=['inside_corner', 'outside_corner', 'inside_outside_corner', 'inside_fillet', 'outside_fillet', 'circular_fillet']        
         
         # segmentation labels are kept in a segmentation file, custom votenet dataloader requires instance segmentation labels
         self.part_segments=[]
