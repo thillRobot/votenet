@@ -273,6 +273,7 @@ class TrainingPart:
         # translate plate second  
         plate_trans=copy.deepcopy(plate_rot).translate(position) 
         plate_trans_lines=o3d.geometry.LineSet.create_from_triangle_mesh(plate_trans)
+        self.occluders=getattr(self,'occluders',[])+[plate_trans] # solid plates block the camera in single-view mode
         plate.paint_uniform_color(colors[0])
         # sample the mesh and add the plate points to the part pointcloud       
         cloud=o3d.geometry.TriangleMesh.sample_points_uniformly(plate_trans, num_points)           
@@ -625,7 +626,9 @@ class TrainingPart:
         # calculating the feature heading is not required, boxes are aligned 
         # this in only a good assumption because all features normal for now and the part is not rotated yet
         min_length=0.75
-        if np.asarray([dx,dy,dz]).max() > min_length or label=='inside_corner':
+        # drop features with too few points to define a box (e.g. hidden from the camera in single-view mode)
+        enough_points = len(cloud.points) >= getattr(params, 'min_feature_points', 1)
+        if enough_points and (np.asarray([dx,dy,dz]).max() > min_length or label in ('inside_corner', 'outside_corner')):
             #self.part_items.append(bbox)
             self.part_items.append(bbox_o) # show the oriented bounding box around the feature
             self.feature_num+=1
@@ -699,6 +702,21 @@ class TrainingPart:
  
     def save_part(self, filename): 
         
+        if self.feature_num == 0:
+            # no features were labeled (e.g. all hidden from the camera): write empty label files so the
+            # scene still converts, as a part with no features
+            self.segment_data['sceneId']='scene%s'%self.part_name
+            self.segment_data['segIndices']=[0]*len(self.part_cloud.points)
+            self.instance_data['sceneId']='scene%s'%self.part_name
+            self.instance_data['segGroups']=[]
+            self.instance_data['segmentsFile']='customfeatures.scene%s.segs.json'%self.part_name
+            base='%s/scene%06d_%s'%(self.part_type, self.part_set_num, self.part_type)
+            with open(os.path.join(self.labels_dir, base+'.segs.json'), 'w', encoding='utf-8') as f:
+                json.dump(self.segment_data, f, ensure_ascii=False, indent=4)
+            with open(os.path.join(self.labels_dir, base+'.aggregation.json'), 'w', encoding='utf-8') as f:
+                json.dump(self.instance_data, f, ensure_ascii=False, indent=4)
+            open(os.path.join(self.labels_dir, '%s/scene%s.boxes.txt'%(self.part_type, self.part_name)), 'w').close()
+
         try:         
             part_pcd_file='%s/%s.pcd' % (self.part_type, filename)
             part_points_file='%s/%s.npy' % (self.part_type, filename)            
@@ -722,7 +740,64 @@ class TrainingPart:
             print('part_points_file:', part_points_file)
 
 
+    def add_rounded_plate(self, size, radius):
+        ''' add a plate with all edges and corners rounded to the part cloud: flat faces shrunk by the
+        radius, quarter cylinders along the 12 edges and sphere octants at the 8 corners, sampled at
+        self.point_density like add_plate. the plate spans [0,l]x[0,w]x[0,t]. returns the radius used '''
+        l, w, t = size
+        r = min(radius, 0.5*min(size))
+        lo = np.array([r, r, r]); hi = np.array([l-r, w-r, t-r]); L = hi-lo
+        d = self.point_density
+        pts = []
+        # flat faces, one pair per axis
+        for k in range(3):
+            i, j = [m for m in range(3) if m != k]
+            n = int(d*L[i]*L[j])
+            for side in (0, size[k]):
+                p = np.zeros((n, 3))
+                p[:, k] = side
+                p[:, i] = lo[i]+np.random.rand(n)*L[i]
+                p[:, j] = lo[j]+np.random.rand(n)*L[j]
+                pts.append(p)
+        # rounded edges: quarter cylinders along axis k
+        for k in range(3):
+            i, j = [m for m in range(3) if m != k]
+            n = int(d*L[k]*np.pi*r/2)
+            for si in (0, 1):
+                for sj in (0, 1):
+                    th = np.random.rand(n)*np.pi/2
+                    p = np.zeros((n, 3))
+                    p[:, k] = lo[k]+np.random.rand(n)*L[k]
+                    p[:, i] = (hi[i] if si else lo[i])+(1 if si else -1)*r*np.cos(th)
+                    p[:, j] = (hi[j] if sj else lo[j])+(1 if sj else -1)*r*np.sin(th)
+                    pts.append(p)
+        # rounded corners: sphere octants
+        n = int(d*np.pi*r*r/2)
+        for sx in (0, 1):
+            for sy in (0, 1):
+                for sz in (0, 1):
+                    v = np.abs(np.random.randn(n, 3))
+                    v /= np.linalg.norm(v, axis=1, keepdims=True)+1e-12
+                    sign = np.array([1 if sx else -1, 1 if sy else -1, 1 if sz else -1])
+                    center = np.where([sx, sy, sz], hi, lo)
+                    pts.append(center+r*v*sign)
+        cloud = o3d.geometry.PointCloud()
+        cloud.points = o3d.utility.Vector3dVector(np.concatenate(pts, axis=0))
+        self.part_cloud = combine_pointclouds(self.part_cloud, cloud)
+        self.part_segments.append(cloud)
+        self.seg_indices.extend([0]*len(cloud.points)) # plate points are unannotated
+        plate = o3d.geometry.TriangleMesh.create_box(width=l, height=w, depth=t)
+        self.part_items.append(o3d.geometry.LineSet.create_from_triangle_mesh(plate))
+        # occluder for single-view mode: the plate core, shrunk so points on the rounded edges are not inside it
+        core = o3d.geometry.TriangleMesh.create_box(width=l-1.8*r, height=w-1.8*r, depth=max(t-1.8*r, 1e-3)).translate((0.9*r, 0.9*r, 0.9*r if t-1.8*r>1e-3 else t/2))
+        self.occluders = getattr(self, 'occluders', []) + [core]
+        self.plate_num += 1
+        return r
+
+
     def create_1plate_partA(self, position=(0,0,0), orientation=(0,0,0), scale=1, filename='use_part_name'):
+        ''' single plate with rounded outside edges and corners
+        labels: 8 outside_corner (sphere octants) and up to 12 outside_fillet (quarter cylinders) '''
 
         self.part_type='1plateA' 
         self.part_name='%06d_%s'%(self.part_set_num, self.part_type)
@@ -730,188 +805,52 @@ class TrainingPart:
         
         if filename=='use_part_name':
             filename='scene%s'%(self.part_name)
-        
-        fudge_x=self.fudge[0]
-        fudge_y=self.fudge[1]
-        fudge_z=self.fudge[2]
-  
-        plate1, plate1_lines, plane11, plane12 = self.add_plate(size=(self.l1,self.w1,self.t1), position=(0,0,0), orientation=(0,0,0))
 
-        # delete random regions of points from the cloud (spherical regions for now)
+        dims=np.array([self.l1, self.w1, self.t1])
+        # outside radius from the fillet radius param, limited by the plate thickness
+        r=self.add_rounded_plate(size=dims, radius=self.fillet_radius)
+
+        # noise and holes before sampling features, as in the 2 and 3 plate parts
+        self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)
         self.delete_regions(self.part_cloud, num_regions=self.num_holes, min_radius=self.min_hole_radius, max_radius=self.max_hole_radius)
-        
-        #self.corner_fraction=.25
-        lf1=self.l1*self.corner_fraction      # use the respective side length times the corner fraction
-        wf1=self.w1*self.corner_fraction
-        hf1=self.t1*self.corner_fraction 
-        
-        self.square_corners=True
-        # define 8 corner features
-        if self.square_corners:    
-            c1=np.asarray([lf1, wf1, hf1]).min() # use the smallest side to define the corner size
-            f1_size=(c1, c1, c1)
-        else:
-            f1_size=(lf1, wf1, hf1)
+        self.apply_single_view() # keep only camera-visible points if params.single_view (before features are sampled)
 
+        # feature boxes cover the rounded region plus some flat (fillet_edge_fraction*r), like the inside fillets,
+        # but never more than half the plate in any direction so boxes on opposite edges don't overlap
+        f=self.fudge[0]
+        e=np.minimum(r+r*self.fillet_edge_fraction, dims/2-f)
 
-        # vertices of plate [x,y,z , roll, pitch, yaw] # testing using angles now, training issues
-        corners=[[-fudge_x,                  -fudge_y,                   -fudge_z, 0, 0, 0],         # bottom four corners
-                [self.l1-f1_size[0]+fudge_x, -fudge_y,                   -fudge_z, 0, 0, 0],
-                [self.l1-f1_size[0]+fudge_x, self.w1-f1_size[1]+fudge_y, -fudge_z, 0, 0, 0],
-                [-fudge_x,                   self.w1-f1_size[1]+fudge_y, -fudge_z, 0, 0, 0],
-                [-fudge_x,                   -fudge_y,                   self.t1-f1_size[2]+fudge_z,0, 0, 0],# top four corners, on x axis
-                [self.l1-f1_size[0]+fudge_x, -fudge_y,                   self.t1-f1_size[2]+fudge_z, 0, 0, 0], 
-                [self.l1-f1_size[0]+fudge_x, self.w1-f1_size[1]+fudge_y, self.t1-f1_size[2]+fudge_z, 0, 0, 0],
-                [-fudge_x,                   self.w1-f1_size[1]+fudge_y, self.t1-f1_size[2]+fudge_z, 0, 0, 0]] # on xaxis
-        
-        for corner in corners:     
-            # sample and create a pointcloud with a bounding box for feature1
-            
-            f1_bbox, f1_cloud, f1_indices = self.sample_part(size=f1_size, 
-                                                             position=corner[0:3], 
-                                                             orientation=(0,0,0) )
-            f1_orientation=(0,0,0)
-            
-            # only add the feature if there are points returned from sampling to avoid segmentation index error
-            if len(f1_indices)>0:
-                self.add_feature(f1_bbox, f1_cloud, 'outside_corner', position=position,
-                                                                      orientation=orientation,
-                                                                      feature_orientation=f1_orientation) 
-                # pass in feature orientation so the label has updated info
+        def band(k, side):
+            # (min, size) along axis k: the band at the low (0) or high (1) side of the plate, or the middle (None)
+            if side is None:
+                return e[k]+f, dims[k]-2*e[k]-2*f
+            return (-f if side==0 else dims[k]-e[k]-f), e[k]+2*f
 
-        # edges defined by indices of plate1_vertices, orientations in last 3 columns
-      #  plate1_xedges=[[0,1,0,0,0], # edges parallel to x axis
-      #                 [3,2,-np.pi/2,0,0],
-      #                 [7,6,-2*np.pi/2,0,0],
-      #                 [4,5,-3*np.pi/2,0,0]]
+        # 8 corners (off by default: at scan-like point densities they hold only a few points)
+        for sx in ((0,1) if getattr(params, 'label_outside_corners', False) else ()):
+            for sy in (0,1):
+                for sz in (0,1):
+                    (x0,ex),(y0,ey),(z0,ez)=band(0,sx),band(1,sy),band(2,sz)
+                    fb, fc, fi = self.sample_part(size=(ex,ey,ez), position=(x0,y0,z0), orientation=(0,0,0))
+                    if len(fi)>0:
+                        self.add_feature(fb, fc, 'outside_corner', position=position, orientation=orientation,
+                                         feature_orientation=(0,0,0))
 
-      #  plate1_yedges=[[0,3,0,0,np.pi/2], # edges parallel to y axis
-      #                 [4,7,np.pi/2,0,np.pi/2],
-      #                 [5,6,2*np.pi/2,0,np.pi/2],
-      #                 [1,2,3*np.pi,0,np.pi/2]]     
-
-      #  plate1_zedges=[[0,4,0,-np.pi/2,0], # edges parallel to z axis
-      #                 [1,5,0,-np.pi/2,-np.pi/2],
-      #                 [2,6,0,-np.pi/2,-2*np.pi/2],
-      #                 [3,7,0,-np.pi/2,-3*np.pi/2]]                                       
-
-        plate1_xedges=[[0,1,0,0,0], # edges parallel to x axis
-                       [3,2,0,0,np.pi],
-                       [7,6,0,np.pi,np.pi],
-                       [4,5,0,np.pi,0]]
-
-        plate1_yedges=[[0,3,0,0,np.pi/2], # edges parallel to y axis
-                       [4,7,np.pi,0,3*np.pi/2],
-                       [5,6,np.pi,0,np.pi/2],
-                       [1,2,0,0,3*np.pi/2]]     
-
-        plate1_zedges=[[0,4,0,-np.pi/2,0], # edges parallel to z axis
-                       [1,5,0,-np.pi/2,-np.pi/2],
-                       [2,6,0,-np.pi/2,-2*np.pi/2],
-                       [3,7,0,-np.pi/2,-3*np.pi/2]]                                       
-
-        for edge in plate1_xedges:
-
-            lf2=self.l1*(1-2*self.corner_fraction)
-            wf2=self.w1*self.edge_fraction
-            hf2=self.t1*self.edge_fraction
-
-            if self.square_edges:    
-
-                e2=np.asarray(f1_size).min() # use the smallest side to define the edge width
-                l2=self.l1-2*e2
-                f2_size=(l2, e2, e2)
-                xf2=corners[edge[0]][0]+c1
-                yf2=corners[edge[0]][1]
-                zf2=corners[edge[0]][2]
-
-            else:    
-                f2_size=(lf2, wf2, hf2)
-
-                xf2=corners[edge[0]][0]+lf1
-                yf2=corners[edge[0]][1]
-                zf2=corners[edge[0]][2]
-
-            f2_bbox, f2_cloud, f2_indices = self.sample_part(size=f2_size, 
-                                                             position=(xf2, yf2, zf2), 
-                                                             orientation=(0,0,0))
-            f2_orientation=edge[2:] 
-            # only add the feature if there are points returned from sampling to avoid segmentation index error
-            if len(f2_indices)>0:
-                # pass in local feature orientation and part orientation so the label has updated info
-                self.add_feature(f2_bbox, f2_cloud, 'outside_fillet', position=position,
-                                                                      orientation=orientation,
-                                                                      feature_orientation=f2_orientation,
-                                                                      orientation_flag='xaxis') 
-                                                             
-        for edge in plate1_yedges:
-
-            lf2=self.l1*self.edge_fraction
-            wf2=self.w1*(1-2*self.corner_fraction)
-            hf2=self.t1*self.edge_fraction
-
-            if self.square_edges:    
-                w2=self.w1-2*e2
-                f2_size=(l2, e2, e2)
-                xf2=corners[edge[0]][0]
-                yf2=corners[edge[0]][1]+c1
-                zf2=corners[edge[0]][2]
-
-                f2_size=(e2, w2, e2)
-            else:    
-                f2_size=(lf2, wf2, hf2)
-
-                xf2=corners[edge[0]][0]
-                yf2=corners[edge[0]][1]+wf1
-                zf2=corners[edge[0]][2]
-
-            f2_bbox, f2_cloud, f2_indices = self.sample_part(size=f2_size, 
-                                                             position=(xf2, yf2, zf2), 
-                                                             orientation=(0,0,0))   
-            f2_orientation=edge[2:]
-            # only add the feature if there are points returned from sampling to avoid segmentation index error
-            if len(f2_indices)>0:
-                #self.add_feature(f2_bbox, f2_cloud, 'outside_fillet', f2_orientation) # pass in final part orientation so the label has updated info
-                self.add_feature(f2_bbox, f2_cloud, 'outside_fillet', position=position,
-                                                                      orientation=orientation,
-                                                                      feature_orientation=f2_orientation,
-                                                                      orientation_flag='yaxis') 
-
-      # skip z edges for debuggin 
-      #  for edge in plate1_zedges:
-
-      #      lf2=self.l1*self.edge_fraction
-      #      wf2=self.w1*self.edge_fraction
-      #      hf2=self.t1*(1-2*self.corner_fraction)
-
-      #      if self.square_edges:    
-
-      #          h2=self.t1-2*e2
-      #          f2_size=(e2, e2, h2)
-      #          xf2=corners[edge[0]][0]
-      #          yf2=corners[edge[0]][1]
-      #          zf2=corners[edge[0]][2]+c1
-
-      #      else:    
-      #          f2_size=(lf2, wf2, hf2)
-      #          xf2=corners[edge[0]][0]
-      #          yf2=corners[edge[0]][1]
-      #          zf2=corners[edge[0]][2]+hf1
-
-      #      f2_bbox, f2_cloud, f2_indices = self.sample_part(size=f2_size, 
-      #                                                       position=(xf2, yf2, zf2), 
-      #                                                       orientation=(0,0,0))
-      #      f2_orientation=edge[2:]
-      #      # only add the feature if there are points returned from sampling to avoid segmentation index error
-      #      if len(f2_indices)>0:
-      #          #self.add_feature(f2_bbox, f2_cloud, 'outside_fillet', f2_orientation) # pass in final part orientation so the label has updated info
-      #          self.add_feature(f2_bbox, f2_cloud, 'outside_fillet', position=position,
-      #                                                                orientation=orientation,
-      #                                                                feature_orientation=f2_orientation,
-      #                                                                orientation_flag='zaxis') 
-
-        # after labeling add noise to the pointcloud
-        #self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)    
+        # 12 edges: (axis, side of the 1st other axis, side of the 2nd other axis) -> label orientation
+        # orientations and flags follow the original edge tables of this part
+        p=np.pi
+        edges=[(0,0,0,(0,0,0)), (0,1,0,(0,0,p)), (0,1,1,(0,p,p)), (0,0,1,(0,p,0)),                      # along x: (y side, z side)
+               (1,0,0,(0,0,p/2)), (1,0,1,(p,0,3*p/2)), (1,1,1,(p,0,p/2)), (1,1,0,(0,0,3*p/2)),          # along y: (x side, z side)
+               (2,0,0,(0,-p/2,0)), (2,1,0,(0,-p/2,-p/2)), (2,1,1,(0,-p/2,-p)), (2,0,1,(0,-p/2,-3*p/2))] # along z: (x side, y side)
+        flags={0:'xaxis', 1:'yaxis', 2:'zaxis'}
+        for k, si, sj, f_orientation in edges:
+            i, j = [m for m in range(3) if m != k]
+            sides={k:None, i:si, j:sj}
+            (x0,ex),(y0,ey),(z0,ez)=band(0,sides[0]),band(1,sides[1]),band(2,sides[2])
+            fb, fc, fi = self.sample_part(size=(ex,ey,ez), position=(x0,y0,z0), orientation=(0,0,0))
+            if len(fi)>0:
+                self.add_feature(fb, fc, 'outside_fillet', position=position, orientation=orientation,
+                                 feature_orientation=f_orientation, orientation_flag=flags[k])
 
         # after adding all peices and sampling, rotate the part and feature 
         for k,item in enumerate(self.part_items):
@@ -1580,6 +1519,18 @@ class TrainingPart:
                                                                 position=(0,0,0), 
                                                                 orientation=(0,0,0))
  
+        if getattr(params, 'random_upright_placement', False):
+            # place the upright anywhere across the base (sometimes flush with an edge, an L joint with one
+            # fillet) and anywhere along the first half of its length (it may overhang the end of the base)
+            ymax=max(self.w1-self.t2, 0)
+            u=np.random.rand()
+            if u < params.edge_upright_fraction/2:
+                self.w12=0.0
+            elif u < params.edge_upright_fraction:
+                self.w12=ymax
+            else:
+                self.w12=np.random.uniform(0, ymax)
+            self.l12=np.random.uniform(0, 0.5*self.l1)
         x2=self.l12  
         y2=np.asarray([ self.w12+self.t2, self.w1 ]).min() # limit the y offset to the edge of plate (prevents gap)
         z2=self.t1
@@ -1601,6 +1552,9 @@ class TrainingPart:
         lf1=np.asarray([self.l2, self.l1-self.l12]).min()-self.fudge[0]
         wf1=radius+radius*self.fillet_edge_fraction
         hf1=wf1 # fillet features have square cross section      
+        # a fillet only exists on a side of the upright with base plate under it (not at an L joint's open side)
+        fillet_pos_side = y2+wf1 <= self.w1+1e-9          # +y side (fillet1 / feature 1)
+        fillet_neg_side = y2-self.t2-wf1 >= -1e-9         # -y side (fillet2 / feature 2)
 
         #print('[lf1,wf1,hf1]:', lf1,  wf1, hf1) 
         #boxl=np.asarray([lf1, lf1+(self.l12+self.l2)]).max()
@@ -1620,14 +1574,16 @@ class TrainingPart:
         self.trim_part(trim_points)
         
         # add first fillet at feature location, consider the fillet a vertical cylinder, quadrants from xy plane looking top down
-        fillet1=self.add_fillet(radius=radius, 
+        if fillet_pos_side:
+            fillet1=self.add_fillet(radius=radius, 
                                 length=lf1, 
                                 position=[x2+lf1/2, y2+radius, z2+radius], 
                                 orientation=[0,90*np.pi/180,0], 
                                 quadrant=4)
 
         # add second fillet at feature location 
-        fillet2=self.add_fillet(radius=radius, 
+        if fillet_neg_side:
+            fillet2=self.add_fillet(radius=radius, 
                                 length=lf1, 
                                 position=[x2+lf1/2, y2-self.t2-radius, z2+radius], 
                                 orientation=[0,90*np.pi/180,0], 
@@ -1707,6 +1663,7 @@ class TrainingPart:
         self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)    
         # delete random regions of points from the cloud (spherical regions for now), this needs to move back down
         self.delete_regions(self.part_cloud, num_regions=self.num_holes, min_radius=self.min_hole_radius, max_radius=self.max_hole_radius)
+        self.apply_single_view() # keep only camera-visible points if params.single_view (before features are sampled)
 
         dx_max=self.l0*.075
         dx=np.random.rand(1,3)*dx_max-dx_max/2
@@ -1771,18 +1728,20 @@ class TrainingPart:
         #trim_points_rot=np.matmul(trim_points,Rz)
         #print('[lf1,wf1,hf1]:', lf1,  wf1, hf1) 
         # sample and create a pointcloud with a bounding box for feature1
-        feat1_bbox, feat1_cloud, feat1_indices = self.sample_part(size=(lf1, wf1, hf1), 
-                                                                  position=(x2+self.fudge[0]/2, self.w12+self.t2-self.fudge[1], self.t1-rooty), 
+        if fillet_pos_side:
+            feat1_bbox, feat1_cloud, feat1_indices = self.sample_part(size=(lf1, wf1, hf1), 
+                                                                  position=(x2+self.fudge[0]/2, y2-self.fudge[1], self.t1-rooty), 
                                                                   orientation=(0,0,0) )
-        self.add_feature(feat1_bbox, feat1_cloud, 'inside_fillet', position=position, orientation=orientation) 
+            self.add_feature(feat1_bbox, feat1_cloud, 'inside_fillet', position=position, orientation=orientation) 
         
         # feature 2 is the same but on the opposite side - f2 disabled
         # sample and create a pointcloud with a bounding box for feature 2
-        feat2_bbox, feat2_cloud, feat2_indices = self.sample_part(size=(lf1, wf1, hf1), 
-                                                                  position=(x2+self.fudge[0]/2, self.w12-wf1+self.fudge[1], self.t1-rooty), 
+        if fillet_neg_side:
+            feat2_bbox, feat2_cloud, feat2_indices = self.sample_part(size=(lf1, wf1, hf1), 
+                                                                  position=(x2+self.fudge[0]/2, y2-self.t2-wf1+self.fudge[1], self.t1-rooty), 
                                                                   orientation=(0,0,0) )
-        f2_orientation=(0,0,np.pi)
-        self.add_feature(feat2_bbox, feat2_cloud, 'inside_fillet', position=position, 
+            f2_orientation=(0,0,np.pi)
+            self.add_feature(feat2_bbox, feat2_cloud, 'inside_fillet', position=position, 
                                                                    orientation=orientation,
                                                                    feature_orientation=f2_orientation)
 
@@ -1815,6 +1774,15 @@ class TrainingPart:
         self.part_type='3plateA' 
         self.part_name='%06d_%s'%(self.part_set_num, self.part_type)
         self.max_plates=3
+
+        if getattr(params, 'random_3plate_layout', False):
+            # vary the third plate and where the plates meet (otherwise fixed: plate 3 is 3 x 2.5, 2 from the
+            # base edge and 1 from the upright's end, so the vertical fillet is always ~1.5-2 long)
+            rng=np.random
+            self.w12=rng.uniform(2.0, max(2.0, self.w1-self.t2-0.5))       # base edge to upright face
+            self.l3=self.w12+rng.uniform(0.0, 1.0)                         # plate 3 spans base edge to upright (may overhang <=1)
+            self.w3=self.w2 if rng.random()<0.5 else rng.uniform(min(2.5,self.w2), self.w2)  # plate 3 height <= upright
+            self.l23=rng.uniform(0.5, max(0.5, min(self.l2, self.l1-self.l12)-self.t3-1.0))  # where plate 3 meets the upright
         
         if filename=='use_part_name':
             filename='scene%s'%(self.part_name)
@@ -2168,6 +2136,7 @@ class TrainingPart:
         # add noise and holes like the other part types (was missing for 3plateA only)
         self.part_cloud = self.add_noise(self.part_cloud, mu=self.mu_noise, sigma=self.sigma_noise, max_noise=self.max_noise)    
         self.delete_regions(self.part_cloud, num_regions=self.num_holes, min_radius=self.min_hole_radius, max_radius=self.max_hole_radius)
+        self.apply_single_view() # keep only camera-visible points if params.single_view (before features are sampled)
 
         # dimensions of feature bounding box based on weld geometry, REMOVE THIS SOON, NO MORE LEGS AND ROOTS
         #legy=np.asarray([self.t1, self.t2]).min()/2 # calculate leg from smallest thickness plate (ask SC about this)
@@ -2298,7 +2267,8 @@ class TrainingPart:
         f8_orientation=(0,0,np.pi/2) # first corner rotated by 180 degs                       
         self.add_feature(f8_bbox, f8_cloud, 'inside_corner', position=position,               
                                                              orientation=orientation,
-                                                             feature_orientation=f8_orientation)
+                                                             feature_orientation=f8_orientation,
+                                                             orientation_flag='yaxis') # 90 deg about z: swap x/y sizes (matters when the box is not a cube, e.g. single view)
     
         #corner 2 - feature 9
         lf9=lf8 # same size as previous corner 
@@ -2690,6 +2660,32 @@ class TrainingPart:
             rm_bbox_o.color=hex_to_rgb(IBM_COLORS['red60']) 
             self.part_items.append(rm_bbox_o)
             #self.part_items.append(rm_bbox_min)
+
+    def apply_single_view(self):
+        ''' simulate a single depth-camera view: keep only the points visible from one random camera
+        position above the part. a point is visible if the ray from the camera reaches it without first
+        hitting one of the plates (self.occluders, recorded by add_plate/add_rounded_plate).
+        call after noise/holes and before the features are sampled, so labels only cover visible points.
+        toggled by params.single_view '''
+        if not getattr(params, 'single_view', False) or len(self.part_cloud.points) == 0:
+            return
+        pts = np.asarray(self.part_cloud.points)
+        lo, hi = pts.min(0), pts.max(0)
+        center = 0.5*(lo+hi); diag = np.linalg.norm(hi-lo)
+        el = np.radians(np.random.uniform(*params.view_elevation))  # angle above the base plate
+        az = np.random.uniform(0, 2*np.pi)
+        cam = center + params.view_distance*diag*np.array([np.cos(el)*np.cos(az), np.cos(el)*np.sin(az), np.sin(el)])
+        scene = o3d.t.geometry.RaycastingScene()
+        for mesh in getattr(self, 'occluders', []):
+            scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
+        d = pts-cam; dist = np.linalg.norm(d, axis=1)
+        rays = np.concatenate([np.repeat(cam[None], len(pts), 0), d/dist[:, None]], 1).astype(np.float32)
+        t_hit = scene.cast_rays(o3d.core.Tensor(rays))['t_hit'].numpy()
+        # tolerance covers sensor noise and points lying on a plate face
+        visible = np.nonzero(t_hit >= dist-getattr(params, 'view_tolerance', 0.05))[0]
+        self.part_cloud = self.part_cloud.select_by_index(visible.tolist())
+        self.seg_indices = [self.seg_indices[i] for i in visible]
+        self.camera_position = cam
 
     def add_noise(self, cloud, mu=0, sigma=0.1, max_noise=1 ):
 

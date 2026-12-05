@@ -31,6 +31,49 @@ MEAN_COLOR_RGB = np.array([109.8, 97.2, 83.8]) # where do these magic numbers co
 # dataset root (data/ and custom_*.txt), override with env var CUSTOM_FEATURES_DIR to use another copy
 DATASET_DIR = os.environ.get('CUSTOM_FEATURES_DIR', os.path.join(BASE_DIR, 'CustomFeatures'))
 
+# training-time augmentation settings (only used when augment=True)
+AUG_TILT_DEG=5.0             # max random tilt about x and y (rotation about z is always +-180)
+AUG_JITTER_MAX=0.03          # max per-point gaussian noise sigma, drawn per load
+AUG_DROPOUT_PROB=0.7         # chance of thinning a part ...
+AUG_DROPOUT_KEEP=(0.15,1.0)  # ... to this fraction of its points (200 -> 30..200 pts/unit^2)
+AUG_TABLE_PROB=float(os.environ.get('AUG_TABLE_PROB',0.0))  # chance of putting the part on a synthetic table (0 = off), so scans need no cropping
+AUG_TABLE_MARGIN=tuple(float(v) for v in os.environ.get('AUG_TABLE_MARGIN','2.0,20.0').split(','))  # table extends this far beyond the part on each side (real tables ~46-50 x 38-44, parts ~10)
+
+def add_table(point_cloud, instance_labels, semantic_labels, pcl_color, margin=AUG_TABLE_MARGIN, cell=0.25, max_points=None):
+    """ Add a flat table under the part at the part's density: points uniform on a rectangle around the
+    part's footprint at the height of its lowest points, minus the area under the part (occluded).
+    Table points get label 0 (no feature). Done before rotation/thinning so it is augmented with the part. """
+    xyz = point_cloud[:,0:3]
+    z0 = np.percentile(xyz[:,2], 0.1)
+    low = xyz[xyz[:,2] < z0+0.6, 0:2]                     # base plate top/sides: the part's footprint on the table
+    lo, hi = xyz[:,0:2].min(0), xyz[:,0:2].max(0)
+    # occupancy grid of the footprint; density = footprint points per occupied area (base top ~ one surface)
+    g0 = lo - cell; shape = np.ceil((hi-lo)/cell).astype(int)+3
+    occ = np.zeros(shape, bool); c = ((low-g0)/cell).astype(int); occ[c[:,0], c[:,1]] = True
+    density = len(low)/max(occ.sum()*cell**2, 1e-6)
+    occ = occ | np.roll(occ,1,0) | np.roll(occ,-1,0) | np.roll(occ,1,1) | np.roll(occ,-1,1)   # bridge small gaps
+    lo = lo - np.random.uniform(*margin, 2); hi = hi + np.random.uniform(*margin, 2)
+    n = int(np.prod(hi-lo)*density)
+    if max_points and len(xyz)+n > max_points:
+        # everything is cut to max_points later anyway: thin part and table together now (same result, much faster)
+        f = max_points/(len(xyz)+n); n = int(n*f)
+        keep = np.random.random(len(xyz)) < f
+        point_cloud, instance_labels, semantic_labels, pcl_color = \
+            point_cloud[keep], instance_labels[keep], semantic_labels[keep], pcl_color[keep]
+    t = np.c_[np.random.uniform(lo[0], hi[0], n), np.random.uniform(lo[1], hi[1], n), np.full(n, z0)]
+    c = np.floor((t[:,0:2]-g0)/cell).astype(int)
+    inside = np.all((c >= 0) & (c < shape), 1)
+    under = np.zeros(n, bool); under[inside] = occ[c[inside,0], c[inside,1]]
+    t = t[~under]
+    t[:,2] += np.random.normal(0, 0.02, len(t))
+    extra = np.zeros((len(t), point_cloud.shape[1]-3))
+    if point_cloud.shape[1] > 3: extra[:,-1] = t[:,2]-z0                     # height column (recomputed later anyway)
+    point_cloud = np.concatenate([point_cloud, np.c_[t, extra]], 0)
+    instance_labels = np.concatenate([instance_labels, np.zeros(len(t), instance_labels.dtype)])
+    semantic_labels = np.concatenate([semantic_labels, np.zeros(len(t), semantic_labels.dtype)])
+    pcl_color = np.concatenate([pcl_color, np.zeros((len(t), pcl_color.shape[1]), pcl_color.dtype)], 0)
+    return point_cloud, instance_labels, semantic_labels, pcl_color
+
 class CustomFeaturesDataset(Dataset):
        
     def __init__(self, split_set='train', num_points=20000,
@@ -122,6 +165,21 @@ class CustomFeaturesDataset(Dataset):
         size_classes = np.zeros((MAX_NUM_OBJ,))
         size_residuals = np.zeros((MAX_NUM_OBJ, 3))
         
+        if self.augment and AUG_TABLE_PROB>0 and np.random.random()<AUG_TABLE_PROB:
+            point_cloud, instance_labels, semantic_labels, pcl_color = \
+                add_table(point_cloud, instance_labels, semantic_labels, pcl_color, max_points=self.num_points)
+        if self.augment and AUG_DROPOUT_PROB>0 and np.random.random()<AUG_DROPOUT_PROB:
+            # thin the part to a random fraction of its points, so the network also sees sparse scans
+            # (real RealSense scans are ~40-75 pts/unit^2, training parts 200); random_sampling below
+            # then repeats points up to num_points, the same way sparse real scans are fed at test time
+            keep = np.random.random(len(point_cloud)) < np.random.uniform(*AUG_DROPOUT_KEEP)
+            if keep.sum() >= 100:
+                point_cloud, instance_labels, semantic_labels, pcl_color = \
+                    point_cloud[keep], instance_labels[keep], semantic_labels[keep], pcl_color[keep]
+        if self.augment and AUG_JITTER_MAX>0:
+            # per-load gaussian jitter, sigma uniform in [0, AUG_JITTER_MAX]; done before random_sampling
+            # so repeated points stay exact copies (as for sparse real scans at test time)
+            point_cloud[:,0:3] += np.random.normal(0, np.random.random()*AUG_JITTER_MAX, (len(point_cloud),3))
         point_cloud, choices = pc_util.random_sampling(point_cloud,
             self.num_points, return_choices=True)        
         instance_labels = instance_labels[choices]
@@ -159,9 +217,9 @@ class CustomFeaturesDataset(Dataset):
         
         if self.augment and augment_rotate:
             
-            dalpha_max=0*np.pi/180
-            dbeta_max=0*np.pi/180
-            dgamma_max=45*np.pi/180
+            dalpha_max=AUG_TILT_DEG*np.pi/180 # small tilts: real scans are never perfectly level
+            dbeta_max=AUG_TILT_DEG*np.pi/180
+            dgamma_max=180*np.pi/180 # any direction about the vertical axis (real joints point anywhere)
   
             # these random signs can be handled without logic, replace this soon 
             # Rotate about X-axis by alpha
@@ -227,6 +285,10 @@ class CustomFeaturesDataset(Dataset):
                delz=-np.random.random()*table_size/2
             point_cloud[:,0:3]=point_cloud[:,0:3]+[delx, dely, delz] # move the points
             target_bboxes[:,0:3]=target_bboxes[:,0:3]+[delx, dely, delz] # move the box centers         
+
+        if self.use_height and self.augment:
+            # recompute height above the floor after rotation/scale/jitter (it was computed before augmentation)
+            point_cloud[:,-1] = point_cloud[:,2] - np.percentile(point_cloud[:,2],0.99)
 
         if self.debug:    
             # show bounding boxes for debugging only

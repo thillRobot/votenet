@@ -1,0 +1,162 @@
+# Custom-features VoteNet results (2026-12-04)
+
+## Runs
+All runs: classes inside_fillet, inside_corner, outside_fillet, outside_corner; 1plateA + 2plateA + 3plateA parts
+sized like the idetc2025 RealSense scans; 200 pts/unit^2; 40k points per scene; 180 epochs (~40 min).
+
+| run | data dir (`/home/votenet_ws/...`) | what changed |
+|---|---|---|
+| small | `data_small_20261204` | 864 parts, every side of each part sampled |
+| sv | `data_sv_20261204` | + single camera view (ray-cast visibility) |
+| layout | `data_layout_20261204` | 972 parts, + random upright placement on 2plateA (incl. L joints), +-180 deg rotation augmentation (had a corner-label bug, fixed after) |
+| r1 | `data_r1_20261204` | + fillet radius 0.5 / 1.0 (was 0.25 / 0.5), corner-label fix |
+| r3 | `data_r3_20261204` | 1458 parts: fillet radius 0.5 / 0.75 / 1.0 (current `params.py`) |
+
+## Synthetic test set, AP@0.25 (AP@0.5)
+Each run's test set is different (harder from left to right), so these are not directly comparable.
+
+| class | small | sv | layout | r1 | r3 |
+|---|---|---|---|---|---|
+| inside_fillet | 0.89 (0.57) | 0.80 (0.32) | 0.46 (0.05) | 0.55 (0.19) | 0.58 (0.26) |
+| inside_corner | 0.92 (0.64) | 0.79 (0.59) | 0.66 (0.02) | 0.54 (0.43) | 0.75 (0.73) |
+| outside_fillet | 0.85 (0.20) | 0.60 (0.14) | 0.35 (0.01) | 0.28 (0.00) | 0.46 (0.03) |
+| outside_corner | 0.28 (0.01) | 0.21 (0.01) | 0.21 (0.01) | 0.18 (0.01) | 0.21 (0.00) |
+
+## Real scans (22 cropped idetc2025 scans, 33 joints), conf >= 0.3
+No hand labels exist, so joints are estimated from the scans: fit the plate planes, take where two plates meet
+(`scripts/real_joints.py`, saved in `scripts/real_scan_joints.json`). A joint is found if inside_fillet boxes along it
+cover at least half its length; a fillet box is correct if at least half of it runs along a joint (`scripts/real_score.py`).
+
+| run | scans | joints found | fillet boxes on a joint |
+|---|---|---|---|
+| small | original | 24/33 (0.73) | 40/51 (0.78) |
+| small | resampled 200 | 20/33 (0.61) | 34/61 (0.56) |
+| sv | original | 14/33 (0.42) | 21/44 (0.48) |
+| sv | resampled 200 | 16/33 (0.48) | 29/59 (0.49) |
+| layout | original | 9/33 (0.27) | 10/24 (0.42) |
+| layout | resampled 200 | 11/33 (0.33) | 16/27 (0.59) |
+| **r1** | original | 15/33 (0.45) | 18/19 (0.95) |
+| **r1** | **resampled 200** | **22/33 (0.67)** | **31/36 (0.86)** |
+| r3 | original | 14/33 (0.42) | 18/33 (0.55) |
+| r3 | resampled 200 | 23/33 (0.70) | 29/57 (0.51) |
+
+Images: `real_pred_<run>_scans_<original|resampled200>.png` (red dashed lines = estimated joints).
+Real scans resampled to 200 pts/unit^2: `/home/votenet_ws/real_scans_200` (`scripts/resample_scans.py`).
+
+## Notes
+- r3 finds 14 of 16 two-plate joints on the resampled scans (r1: 11), but places more stray fillet boxes;
+  r1 has the best balance. One training run each, so differences of a few joints are within run-to-run noise.
+- Real joints look rounded: scan points stay 0.2-0.45 away from the plate-intersection line, i.e. fillet radius ~0.5-1.0
+  (or sensor smoothing). Moving the synthetic radius from 0.25/0.5 to 0.5/1.0 (r1) gave the biggest real-scan gain.
+- Synthetic test scores went down as the data got more varied, while real-scan results went up for r1: the synthetic
+  test set stopped being a good proxy for real performance once it became harder than the real scans.
+- Images made before 2026-12-04 ~16:00 drew predicted boxes in VoteNet's camera frame (x,-z,y) instead of the
+  scan frame, so boxes looked misplaced; all images here are redrawn with the fix.
+
+## sensor_data scans (2026-12-05)
+`custom_features/CustomFeatures/sensor_data/realsense_images` holds the same scans as `demo_files/idetc2025_scans`, except `2plateD_fig9`, which differs (found by both models).
+`sensor_data/archive` has 4 less-cropped 3plateA scans (plates ~10 units). Joints found / fillet boxes on a joint, conf >= 0.3:
+
+| scans | r1 | r3 |
+|---|---|---|
+| archive as-is | 0/12 | 1/12 |
+| archive as-is, resampled 200 | 1/12 | 0/12 |
+| archive cropped to 9-unit cube at corner | 2/12 (2/4) | 8/12 (8/9) |
+| **archive cropped + resampled 200** | **8/12 (10/11)** | 7/12 (7/21) |
+
+Large uncropped scenes are outside what the model was trained on; cropping near the part fixes it.
+Images: `real_pred_*_sensor_data_*.png`. Data: `/home/votenet_ws/real_scans_200/sensor_data_new/`.
+
+## realsense_images + load-time augmentation (2026-12-05)
+Test set is now `sensor_data/realsense_images` (20 scans, 31 joints; resampled copies + joints in `/home/votenet_ws/real_scans_200_realsense`).
+`aug` = r3 data, retrained with new load-time augmentation in `custom_features_dataset.py`: point thinning (70% of loads keep 15-100% of points),
+per-load jitter (sigma 0-0.03), +-5 deg tilt about x/y, and height feature recomputed after augmentation (was stale after scaling).
+Checkpoint: `/home/votenet_ws/data_r3_20261204/log_train_aug/checkpoint.tar`. Joints found / fillet boxes on a joint, conf >= 0.3:
+
+| model | original scans | resampled 200 |
+|---|---|---|
+| r1 | 14/31 (0.45) / 20/22 (0.91) | 23/31 (0.74) / 31/36 (0.86) |
+| r3 | 12/31 (0.39) / 16/27 (0.59) | 23/31 (0.74) / 32/52 (0.62) |
+| **aug** | **25/31 (0.81) / 42/46 (0.91)** | 24/31 (0.77) / 42/52 (0.81) |
+
+Resampling is no longer needed with `aug`. Remaining misses: mostly the vertical joint of 3-plate parts (stacks of short boxes), and 2plateD_fig1 on the original scan.
+Synthetic test AP@0.25 (aug): inside_corner 0.75, inside_fillet 0.59, outside_fillet 0.24, outside_corner 0.15.
+
+## Part-type mix and 3-plate layout (2026-12-05)
+All with the load-time augmentation above. Real scans = `realsense_images`, original (not resampled), conf >= 0.3.
+
+| run | data | joints found | vertical | horizontal | fillet boxes on a joint | other-class boxes | synthetic AP@0.25 inside_fillet / inside_corner |
+|---|---|---|---|---|---|---|---|
+| aug | r3 data: 486 each of 1/2/3-plate | 25/31 (0.81) | 2/5 | 23/26 | 42/46 (0.91) | 9 | 0.59 / 0.75 |
+| w1 | `data_w1_20261205`: 1-plate x0.25, 3-plate x2 (1566 parts) | 29/31 (0.94) | 5/5 | 24/26 | 36/48 (0.75) | 7 | 0.68 / 0.77 |
+
+w1 extra boxes are mostly short fillet boxes stacked around the 3-plate corners.
+| **w2** | `data_w2_20261205`: w1 + `random_3plate_layout` (1564 parts) | **30/31 (0.97)** | **5/5** | **25/26** | **39/44 (0.89)** | 7 | 0.64 / 0.75 |
+
+Synthetic test split, inside_fillet found at IoU >= 0.25 (vertical / horizontal): aug 0.64 / 0.77, w1 0.87 / 0.80, w2 0.85 / 0.78.
+Mean synthetic vertical fillet length: 1.4 (aug, w1) -> 3.3 (w2); real 3-plate vertical joints are ~4.
+w2 on the resampled scans: 31/31 joints, 50/59 boxes on a joint.
+| w2 repeat | same data as w2, second training run | 31/31 (1.00) | 5/5 | 26/26 | 41/43 (0.95) | 8 | 0.64 / 0.74 |
+
+The repeat confirms w2 (30/31 and 31/31 across two runs). Best checkpoint: `/home/votenet_ws/data_w2_20261205/log_train_w2b/checkpoint.tar`.
+
+## Uncropped scenes (2026-12-05)
+`demo_files/idetc2025_scans/transFormed/*.pcd` are the full RealSense scenes (~150 x 165 x 70 units: room, walls, floor, table); the cropped scans were cut from them exactly.
+`results/scripts/table_crop.py` crops a scene automatically to the table (largest horizontal plane, ~46-50 x 38-44 units) and what is on it: `/home/votenet_ws/real_scans_tablecrop/`.
+w2 (trained without a table) on the table-cropped scenes: 0/33 joints. Next: train with a synthetic table added at load time (`AUG_TABLE_PROB`, `add_table` in custom_features_dataset.py).
+
+## Full scenes without hand cropping (automatic table removal)
+Scenes: `demo_files/idetc2025_scans/transFormed/*_transformed.pcd` (whole RealSense view: table, walls, clamps, other objects).
+Joints come from the hand-cropped scans (same frame), so 22 scenes, 33 joints. conf 0.3.
+
+| approach | joints found | vertical | horizontal | fillet boxes on a joint |
+|---|---|---|---|---|
+| w2b on table-cropped scene (`table_crop.py`) | 0/33 | | | 0/0 |
+| t1 (trained with synthetic table, prob 0.5) on table-cropped scene | 0/33 | | | 0/0 |
+| **w2b + `scripts/scene_infer.py`** (table removed, objects clustered, planarity filter, one inference per object) | **30/33** | 4/5 | 26/28 | 43/63 (0.68) |
+| same, no planarity filter (every object on the table) | 25/33 | 4/5 | 21/28 | 32/232 (0.14) |
+| t1 + `scene_infer.py` | 26/33 | 3/5 | 23/28 | 42/71 |
+
+Why the synthetic-table training does not work: even on synthetic validation scenes, adding a full-size table (~40 units
+across) drops the t1 model from ~12 boxes per scene to ~1 (69% of scenes get none). With 2048 seed points spread over the
+table the seeds are ~1 unit apart and only ~5% land on the part, too coarse for fillets. t1 is also slightly worse on the
+hand crops (28/31 vs 31/31). Cutting the table away geometrically and running each object on its own keeps seeds dense.
+
+`scene_infer.py` steps: RANSAC table plane -> keep points 0.3-15 above it inside the table's extent -> DBSCAN (eps 1.0)
+objects with >=1000 points -> keep objects with >=92% of points on their 4 largest planes (welded plates; clamps/tools
+are less planar) -> inference per object -> merge. Settings: `H_MIN` (0.3; 0.5 loses base-plate fillets, 26/33; 0.9 gives
+5/33), `PLANAR` (0.92; 0.94 drops some 3-plate parts, 25/33; 0.90 lets clutter in, 30/33 but 43/80 boxes), `MIN_PTS`.
+Images: `real_pred_w2b_scenes_auto.png`, `real_pred_w2b_scenes_auto_clutter.png` (clutter scenes, no joints;
+in fig1/fig2 clutter the 3-plate part fails the planarity test and is missed).
+
+### Base plate near the table (follow-up)
+Parts sit directly on the table: the base plate's top is only ~0.2-0.6 above the fitted table plane (table noise sd ~0.1),
+so a single height cut either keeps table noise or cuts off the base-plate top where the horizontal fillets are.
+`scene_infer.py` now finds objects with a cut at `H_MIN`=0.5, then adds back points between `LOW`=0.15 and 0.5 only under
+each object's own xy footprint (0.25 grid, dilated one cell), so the open table stays out. Object filter is now
+planarity >= 0.89 plus size (`MIN_XY`=9 longest side, `MIN_Z`=3 tall) to drop the clamps and the low flat fixture in the
+3-plate scenes. Note: the size limits were tuned on these same scenes and would reject a part smaller than 9 units.
+
+| scene_infer settings (w2b) | joints | vertical | horizontal | fillet boxes on a joint |
+|---|---|---|---|---|
+| cut 0.3, planarity 0.92 (previous) | 30/33 | 4/5 | 26/28 | 43/63 |
+| cut 0.3 + low points from 0.15 | 27/33 | 3/5 | 24/28 | 39/60 |
+| cut 0.5 + low points from 0.15, planarity 0.92 | 32/33 | 5/5 | 27/28 | 46/107 (clutter objects got in) |
+| cut 0.5 + low points from 0.15, planarity 0.94 | 29/33 | 4/5 | 25/28 | 45/68 |
+| **cut 0.5 + low points from 0.15, planarity 0.89 + size (new default)** | **31/33** | **5/5** | 26/28 | 46/71 |
+
+Clutter scenes: with the new default only the 3-plate part is kept in all 6 (previously fig1/fig2 lost the part),
+see `real_pred_w2b_scenes_auto_clutter.png`.
+
+### Thin table strip in training (t2) — did not help
+t2 = w2 data, `AUG_TABLE_PROB=0.5 AUG_TABLE_MARGIN=0.5,2.0` (table only 0.5-2 units around the part), log
+`/home/votenet_ws/data_w2_20261205/log_train_t2`. Hand crops: 30/31 joints, 45/50 boxes on a joint (w2b: 31/31, 41/43).
+Full scenes with `scene_infer.py` (default settings; `PAD` = units of table kept around each object):
+
+| PAD | t2 joints | t2 boxes on joint | w2b joints | w2b boxes on joint |
+|---|---|---|---|---|
+| 0 | 26/33 | 39/66 | **32/33** | 45/68 |
+| 1 | 28/33 | 49/77 | 26/33 | 40/62 |
+| 2 | 26/33 | 48/74 | 24/33 | 34/50 |
+
+w2b with the table removed is still best (31-32/33 between runs). Keeping the table hurts w2b and does not make t2 better.

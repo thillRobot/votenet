@@ -30,11 +30,11 @@ class CustomDatasetConfig(object):
 
         #self.mean_size_arr = np.load(os.path.join(ROOT_DIR,'scannet/meta_data/scannet_means.npz'))['arr_0']
         self.mean_size_arr = np.asarray([ # consider computing mean size arr from training set as discussed in 'tips' 
-                                        [ 1.0, 1.0, 1.0 ],
-                                        [ 1.0, 1.0, 1.0 ],
-                                        [ 2.0, 2.0, 2.0 ],
-                                        [ 5.0, 1.0, 1.0 ],
-                                        [ 5.0, 1.0, 1.0 ],
+                                        [ 1.0, 1.0, 1.0 ],  # inside_corner
+                                        [ 0.2, 0.2, 0.2 ],  # outside_corner (rounded 1plateA corners, ~0.15-0.25)
+                                        [ 2.0, 2.0, 2.0 ],  # inside_outside_corner
+                                        [ 5.0, 1.0, 1.0 ],  # inside_fillet
+                                        [ 5.0, 0.2, 0.2 ],  # outside_fillet (rounded 1plateA edges, ~0.2 cross-section)
                                         ])
 
         print('mean_size_arr:', type(self.mean_size_arr))

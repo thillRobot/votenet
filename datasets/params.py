@@ -6,9 +6,12 @@ points_dir='CustomFeatures/points'
 pcds_dir='CustomFeatures/pcds'
 sensor_data_dir='CustomFeatures/sensor_data/realsense_images'
 
-archive_file='2plateA_3plateA_2304parts_0position_0orientation.zip' # 1152 param combos x 2 part types
+archive_file='1plateA_2plateA_3plateA_weighted_0position_0orientation.zip' # 486 param combos, part_type_weights
 
-part_types=['2plate_partA', '3plate_partA']
+part_types=['1plate_partA', '2plate_partA', '3plate_partA']
+# expected copies of each part type per parameter combo (default 1). Fewer 1plate parts (outside features are
+# not in the real scans) and more 3plate parts (the only source of vertical fillets): 2026-12-05
+part_type_weights={'1plate_partA':0.25, '2plate_partA':1.0, '3plate_partA':2.0}
 
 feature_classes=['inside_fillet', 
                  'outside_fillet', 
@@ -43,8 +46,32 @@ feature_classes=['inside_fillet',
   #                'fillet_radius':[1,2],
   #                'corner_radius':[0]} # equals fillet radius 
 
-# 512 parts (single type)
+# 486 combos x 3 part types = 1458 parts: small set for fast iteration, sized like the
+# idetc2025 RealSense scans (base ~5-12.5 x 2-11, upright 5-17 long x 3-10 tall)
 param_indices={
+              'l0':[1],
+              'l1':[8,16,22],     # base length 5, 9, 12
+              'l2':[8,16,24],     # upright length 5, 9, 13
+              'l3':[4],
+              'w0':[1],
+              'w1':[6,12,16],     # base width 4, 7, 9
+              'w2':[4,10,16],     # upright height 3, 6, 9
+              'w3':[3],
+              't0':[0],
+              't1':[3,4],         # 0.3125, 0.375
+              't2':[3], 
+              't3':[3],
+              'l01':[0],
+              'l12':[4],
+              'l23':[4],
+              'w01':[14],
+              'w12':[8],          # upright offset on the base 2.0 (2plateA draws its own if random_upright_placement)
+              'point_density':[2],   # 200 pts/unit^2 (scans are ~45; denser keeps the outside corners learnable)
+              'fillet_radius':[2,3,4],  # 0.5, 0.75, 1.0: real scan joints look rounded with r ~0.5-1.0
+              'corner_radius':[0]} # equals fillet radius 
+
+# 1152 combos (x 2 or 3 part types), used for the 2304-part set
+param_indices_1152={
               'l0':[1],
               'l1':[8,12,16],
               'l2':[8,12,16],
@@ -253,6 +280,23 @@ mu_noise=0
 num_holes=0 # 5         # artificial voids (circular holes) in part clouds
 min_hole_radius=0.25
 max_hole_radius=1.0
+
+# label the rounded outside corners of 1plateA as outside_corner; at ~50-100 pts/unit^2 they get
+# only 1-10 points each, too few to learn; at 200 they get ~10-25
+label_outside_corners=True
+
+# 2plateA: place the upright plate randomly across the base and along its length instead of at w12/l12;
+# edge_upright_fraction of parts get it flush with a base edge (L joint, one fillet)
+random_upright_placement=True
+random_3plate_layout=True    # 3plateA: random third-plate height/length and junction position (2026-12-05)
+edge_upright_fraction=0.3
+
+# single-view simulation: keep only the points one depth camera would see (like the RealSense scans)
+single_view=True
+view_elevation=(30, 75)  # camera angle above the base plate, degrees (azimuth is random 0-360)
+view_distance=1.5        # camera distance from the part center, in part bounding-box diagonals
+view_tolerance=0.05      # points this close behind a plate surface still count as visible (noise)
+min_feature_points=5     # features with fewer points (e.g. hidden from the camera) are not labeled
 
 # fillet params
 fillet_radius_fraction=0.75

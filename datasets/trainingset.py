@@ -492,10 +492,15 @@ class TrainingSet:
             
                
             for part_type in params.part_types:
+              # part_type_weights: expected number of (randomly different) copies of this part type per
+              # parameter combination, e.g. 0.25 -> one part for ~1 in 4 combos, 2 -> two parts per combo
+              w=getattr(params,'part_type_weights',{}).get(part_type,1.0)
+              n_copies=int(w)+int(rng.random()<w-int(w))
+              for copy in range(n_copies):
                 part=TrainingPart() 
                 part.update_params(self.param_indices)
 
-                part.part_set_num=part_set_num
+                part.part_set_num=part_set_num+copy*100000  # copies get distinct scene numbers
                 part_func=getattr(part, 'create_'+part_type)      
                 part_func(position=(posx,posy,posz), 
                           orientation=(roll,pitch,yaw))
