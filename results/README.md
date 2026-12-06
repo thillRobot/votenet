@@ -214,3 +214,19 @@ New 6th class `circular_fillet`: the weld ring around the base of a round pipe s
 - `real_closeups.png`: w2b detections on 6 hand-cropped RealSense scans, with the joints measured from the scan planes
 - `full_scene_pipeline.png`: raw scene -> objects on the table (kept/dropped) -> detections, 3plateA_fig4
 - `pipe_closeups.png`: p1 circular_fillet detections on 6 of the pipe test scenes
+
+## Real pipe scans (`demo_files/single_scans/1plate_1tube`)
+
+These are the first real pipe-to-plate scans: two parts (A: pipe diameter about 4.3, B: about 3) on a 0.3-thick plate, three views each. The `*_cropped_scaled40.pcd` versions were run through the full-scene pipeline with the p1 checkpoint. Outputs are in `results/real_pipes/`.
+
+- Ground truth comes from `results/scripts/real_rings.py`. It fits a circle to the pipe wall at heights 1.2–3; the ring centre is placed at the plate top. The output is `results/real_pipes/rings.json`.
+- Command: `GROW=1 MIN_XY=5 PLANAR=0.8 RINGS=results/real_pipes/rings.json python results/scripts/scene_infer.py CKPT out.png .../*_cropped_scaled40.pcd`.
+  - `PLANAR=0.8` is needed because the part A pipe in fig2 and fig3 scores 0.82–0.86 planarity, below the 0.89 default, so the object was dropped.
+- **Repeat runs:** the object segmentation is not deterministic, so the run was repeated 5 times (`p1_real_pipes_repeats.txt`).
+  - In **28 of 30** scan-runs there was a ring box scoring ≥0.85 centred on the pipe (within 30% of the pipe diameter).
+  - The two misses were both in part A fig1. In those runs the ring box was off-centre by more than 1.3.
+  - Off-centre ring boxes scoring ≥0.85 appeared 3 times in 30.
+- **Box width** is 1.4–2.4× the pipe diameter. The synthetic label adds the fillet leg plus a margin on each side, so 1.3–1.6× is expected. Part B boxes run large.
+- **Straight-fillet boxes:** the pipe wall also triggers `inside_fillet` boxes running up and down the pipe, 0–5 per scan. For pipe parts, keep only the ring boxes.
+
+![real pipes](real_pipes/p1_real_pipes.png)

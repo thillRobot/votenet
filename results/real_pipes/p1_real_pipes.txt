@@ -1,0 +1,46 @@
+== CONF_RING=0.85
+  from pkg_resources import resource_string
+mean_size_arr: <class 'numpy.ndarray'>
+   ring boxes (score, on a ring): [(0.96, True)]
+1plate_1tube_partA_fig1_cropped_scaled40 objects [6493] boxes {'inside_corner': 1, 'circular_fillet': 1}
+   ring boxes (score, on a ring): []
+1plate_1tube_partA_fig2_cropped_scaled40 objects [] boxes {}
+   ring boxes (score, on a ring): []
+1plate_1tube_partA_fig3_cropped_scaled40 objects [] boxes {}
+   ring boxes (score, on a ring): [(0.98, True)]
+1plate_1tube_partB_fig1_cropped_scaled40 objects [6952] boxes {'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.92, True)]
+1plate_1tube_partB_fig2_cropped_scaled40 objects [7008] boxes {'inside_fillet': 4, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.96, True)]
+1plate_1tube_partB_fig3_cropped_scaled40 objects [7643] boxes {'inside_corner': 1, 'inside_fillet': 4, 'circular_fillet': 1}
+[rings] rings found 2/6 | circular_fillet boxes on a ring 2/4 | conf>=0.3
+== CONF_RING=0.3
+  from pkg_resources import resource_string
+mean_size_arr: <class 'numpy.ndarray'>
+   ring boxes (score, on a ring): [(0.97, True)]
+1plate_1tube_partA_fig1_cropped_scaled40 objects [6550] boxes {'inside_corner': 1, 'circular_fillet': 1}
+   ring boxes (score, on a ring): []
+1plate_1tube_partA_fig2_cropped_scaled40 objects [] boxes {}
+   ring boxes (score, on a ring): []
+1plate_1tube_partA_fig3_cropped_scaled40 objects [] boxes {}
+   ring boxes (score, on a ring): [(0.97, True)]
+1plate_1tube_partB_fig1_cropped_scaled40 objects [6228] boxes {'outside_corner': 1, 'outside_fillet': 1, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.95, True)]
+1plate_1tube_partB_fig2_cropped_scaled40 objects [7790] boxes {'inside_fillet': 5, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.68, False), (0.98, True)]
+1plate_1tube_partB_fig3_cropped_scaled40 objects [7072] boxes {'inside_fillet': 3, 'circular_fillet': 2}
+[rings] rings found 3/6 | circular_fillet boxes on a ring 3/5 | conf>=0.3
+== GROW=1 MIN_XY=5 PLANAR=0.8 CONF_RING=0.85
+   ring boxes (score, on a ring): [(0.96, True)]
+1plate_1tube_partA_fig1_cropped_scaled40 objects [6982] boxes {'inside_corner': 1, 'circular_fillet': 1}
+   ring boxes (score, on a ring): []
+1plate_1tube_partA_fig2_cropped_scaled40 objects [8673] boxes {'inside_corner': 1, 'inside_fillet': 3}
+   ring boxes (score, on a ring): [(0.97, True)]
+1plate_1tube_partA_fig3_cropped_scaled40 objects [8403] boxes {'inside_corner': 1, 'inside_fillet': 4, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.96, True)]
+1plate_1tube_partB_fig1_cropped_scaled40 objects [6607] boxes {'inside_corner': 1, 'outside_corner': 1, 'outside_fillet': 1, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.92, True)]
+1plate_1tube_partB_fig2_cropped_scaled40 objects [7008] boxes {'inside_fillet': 4, 'circular_fillet': 1}
+   ring boxes (score, on a ring): [(0.99, True)]
+1plate_1tube_partB_fig3_cropped_scaled40 objects [6743] boxes {'inside_corner': 2, 'inside_fillet': 1, 'circular_fillet': 1}
+[rings] rings found 3/6 | circular_fillet boxes on a ring 3/5 | conf>=0.3

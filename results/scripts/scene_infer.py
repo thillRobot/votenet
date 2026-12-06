@@ -130,7 +130,7 @@ def joint_covered(boxes,j):
     return cov.mean()>=0.5
 
 col={'inside_fillet':'purple','outside_fillet':'magenta','inside_corner':'blue','outside_corner':'teal','inside_outside_corner':'gray','circular_fillet':'orange'}
-NC=5 if len(files)>6 else len(files); NR=-(-len(files)//NC)
+NC=int(os.environ.get("NCOL",5 if len(files)>6 else len(files))); NR=-(-len(files)//NC)
 fig=plt.figure(figsize=(4.8*NC,4.4*NR+0.8)); np.random.seed(0)
 tot=found=npred=good=other=vt=vf=0; per=[]
 for k,f in enumerate(files):
