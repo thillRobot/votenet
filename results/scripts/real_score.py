@@ -2,7 +2,7 @@
 A joint counts as found if predicted inside_fillet boxes (conf >= CONF) aligned with it (long axis within 20 deg)
 contain (inflated 0.25) at least half its length. A predicted fillet box counts as correct if at least half its
 length runs along a joint.
-usage: python real_score.py CKPT [NPT]   (scores original and 200/unit^2 resampled scans)"""
+usage: [ONLY='2plateB 3plateA'] python real_score.py CKPT [NPT]   (scores original and 200/unit^2 resampled scans)"""
 import os, sys, glob, json, numpy as np, torch, open3d as o3d
 R='/home/votenet_ws/votenet'
 for d in ['utils','models','custom_features','pointnet2']: sys.path.append(os.path.join(R,d))
@@ -51,6 +51,7 @@ def joint_covered(boxes, j):
         m=along(b,j)
         if m is not None: cov|=m
     return cov.mean()>=0.5
+if os.environ.get('ONLY'): names=[n for n in names if n.split('_')[0] in os.environ['ONLY'].split()]  # e.g. ONLY='2plateB 3plateA' (held-out parts)
 RUNS=[('original',ORIG,names),('resampled200',RES,names)]
 if os.environ.get('FILES'):  # explicit scan list: joints estimated on the fly from each scan
     fl=os.environ['FILES'].split(); RUNS=[('files','',fl)]

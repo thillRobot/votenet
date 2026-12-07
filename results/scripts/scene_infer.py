@@ -148,7 +148,7 @@ for k,f in enumerate(files):
         # a ring is found by a circular_fillet box whose center is within 30% of the ring width of the true center
         # and whose width is 0.5-2x the true width
         cb=[b for c,b,s in P if c=='circular_fillet']
-        if os.environ.get('RING_SCORES'): print('   ring boxes (score, on a ring):',[(round(float(s_),2),any(np.linalg.norm(b.mean(0)-np.array(g['center']))<0.3*max(g['size'][:2]) for g in G)) for c,b,s_ in P if c=='circular_fillet'])
+        if os.environ.get('RING_SCORES'): print('   ring boxes (score, on a ring, width/true width):',[(round(float(s_),2),any(np.linalg.norm(b.mean(0)-np.array(g['center']))<0.3*max(g['size'][:2]) for g in G),round(float(np.ptp(b[:,:2],0).max()/max(G[0]['size'][:2])),2)) for c,b,s_ in P if c=='circular_fillet'])
         def hit(b,g):
             w=max(g['size'][:2]); bw=np.ptp(b[:,:2],0).max()
             return np.linalg.norm(b.mean(0)-np.array(g['center']))<0.3*w and 0.5<bw/w<2

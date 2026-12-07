@@ -230,3 +230,124 @@ These are the first real pipe-to-plate scans: two parts (A: pipe diameter about 
 - **Straight-fillet boxes:** the pipe wall also triggers `inside_fillet` boxes running up and down the pipe, 0–5 per scan. For pipe parts, keep only the ring boxes.
 
 ![real pipes](real_pipes/p1_real_pipes.png)
+
+## Fine-tuning on real scans, tested on held-out parts (ft1)
+
+p1 was fine-tuned on labelled real scans, keeping every view of the test parts out of training.
+
+- **Labels** come from `results/scripts/build_real_ft.py`:
+  - Plate joints (plane fits, `joints.json`) become `inside_fillet` boxes 1.0 × 1.0 in cross-section.
+  - Pipe rings (circle fit) become `circular_fillet` boxes of width 2·(R + 0.6).
+  - Only joints and rings are labelled; real corners and edges count as background.
+- **Split, by part** (`real_ft/real_train.txt`, `real_ft/real_test.txt`):
+  - Train: 2plateC (2 views), 2plateD (9), pipe part A (3).
+  - Test: 2plateB, 3plateA (incl. the 6 clutter scenes), the separate `2plate_fig1` scene, and pipe part B.
+- **Training:** started from p1 (epoch 180) and ran 35 more epochs at learning rate 1e-4, on the p1 synthetic set plus real scans oversampled (plates ×15, pipes ×30; about 15% of samples).
+  - Output: `/home/votenet_ws/data_ft1_20261206/log_train_ft1`.
+  - Synthetic AP is unchanged: circular_fillet 0.98, inside_fillet 0.61.
+- **Evaluation:** `results/scripts/ft_eval.sh NAME CKPT`; outputs are in `results/real_ft/`.
+
+Held-out parts only (conf 0.3; ring boxes need 0.85):
+
+| test (held-out parts) | w2b (5-class) | p1 | ft1 |
+|---|---|---|---|
+| hand crops: joints found | 19/20 | 19/20 | 19/20 (20/20 resampled) |
+| hand crops: fillet boxes on a joint | 28/32 (0.88) | 29/35 (0.83) | **26/29 (0.90)** |
+| full scenes: joints found | **20/21** | 19/21 | 18/21 |
+| full scenes: fillet boxes on a joint | 27/41 (0.66) | 28/36 (0.78) | **24/26 (0.92)** |
+| clutter scenes: false ring boxes | - | 2 of 6 scenes | **0 of 6** |
+| pipe part B, 5 runs × 3 views: ring box ≥0.85 on the pipe | - | 15/15 | 14/15 (scores 0.84-0.96) |
+| pipe part B: ring box width / pipe diameter | - | 1.6-2.7 | 1.7-2.3 |
+| pipe part B: straight boxes on the pipe wall | - | 3-5 per view | 0-1 per view |
+
+On the trained-on pipe (part A), ring box widths shrink to 1.3× the pipe diameter, which is about the label width. On the unseen pipe they barely change, so the tighter rings on part A are memorised, not learned. The full-scene miss is `2plate_fig1`, a part not in training. With this few test joints, one joint either way is within noise.
+
+**Verdict:**
+- Fine-tuning on a handful of real scans mostly removes false and extra boxes:
+  - no false rings on the 3-plate part;
+  - far fewer straight boxes on pipe walls;
+  - fillet-box precision rises from 0.78 to 0.92 on full scenes.
+- Recall stays about the same.
+- It doesn't fix the oversized ring boxes on an unseen pipe.
+- ft1 is the best single model for mixed plate and pipe scenes; w2b still finds one more plate joint.
+- More real pipe parts (different diameters) are what the ring size needs.
+
+![ft1 on the held-out pipe](real_ft/ft1_pipes_partB.png)
+
+## RPLiDAR scans from seam_detection (2026-12-07)
+
+Real scans from [thillRobot/seam_detection](https://github.com/thillRobot/seam_detection) (`main` and `devel` hold the same
+scans; only 11 of its 285 point clouds were already here). They come from an RPLiDAR A2 swept by an Aubo arm (i5 for the
+tee, i10 for the shapes), not a RealSense. They are ~7x denser than the RealSense scans: ~110 pts/unit^2 on the table (shapes ~102, tee ~137;
+RealSense ~15), with points ~0.04 apart along a scan line and lines ~0.1 apart (RealSense: even grid, ~0.15 spacing). `ply_images/`, `cad/`,
+`*_blndr*` and `plate_rect_block` are CAD or simulated, so they were not used.
+
+- **Conversion:** `results/scripts/convert_lidar.py` crops the table area around the part (scans are already z up, table
+  at z~0, metres), clips z < 0.3 m (a stray line ~0.4 m up), and scales x40. Output: `/home/votenet_ws/external_scans/seam_detection/`.
+- **Scenes:** `table_8in10in_tee` x0y24, x4y24_45, longclamps_x4y24_45 (two vertical plates meeting at 90 deg on a base
+  plate, plus a long angle/bar at the table edge in every scan); `shape1` (round pipe) and `shape2` (T) at 0/45/60/90 deg;
+  `shape3` (square tube) alone and with clutter (pins, aluminium piece, small/large objects, glove).
+- **Tee joints** from plane fits (`real_joints.py`) on the tee cut out of each scene above z = 0.9 (table excluded):
+  8 joints, 2 vertical, in `external_scans/seam_detection/joints.json`. The repo's own `x0y24.pcd_part2` crop holds only
+  one plate face, so it was not used.
+
+Tee scenes (`scene_infer.py`, conf 0.3):
+
+| model | joints found | fillet boxes on a joint | filter off: joints / boxes on a joint |
+|---|---|---|---|
+| w2b | 1/8 | 1/76 (0.01) | 0/8, 2/112 |
+| p1 | 2/8 | 7/45 (0.16) | 1/8, 9/62 |
+| ft1 | 1/8 | 3/42 (0.07) | 1/8, 6/61 |
+
+- Boxes on the tee sit along its base but beside the measured joint lines, so few count as on a joint.
+- The angle/bar at the table edge passes the object filter and gets 12-40 stacked `inside_fillet` boxes in every scan
+  (its inside corner is concave like a fillet, but it is not a weld).
+
+Shape scenes (`GROW=1 MIN_XY=5 MIN_Z=1.5 PLANAR=0.8 MIN_PTS=500 CONF_RING=0.5`; parts are only ~6 units across, so the
+default `MIN_XY=9` drops all of them). No joints measured, judged from `lidar/{p1,ft1}_shapes.png`:
+
+- The object finder misses the part in 6 of 17 scenes (shape1 0/45/60 deg, shape3 60 deg, shape3 60 deg 1alum).
+- shape1 (round pipe), 90 deg: ft1 puts 2 ring boxes beside the pipe, not around it.
+- shape3 (square tube): ring boxes on the square tube in 4 of 9 scenes (ft1) - the weld does loop around the tube, but the
+  class is for round pipes.
+- Clutter: the large objects in `1large`/`2large` get boxes (ft1: 1 corner + 1 outside_corner, and 6 fillets on the
+  vertical clutter piece in `2large`); the glove merges with the part into one object.
+
+**Verdict:** none of the models carries over to these lidar scans: few tee joints found and many boxes on non-weld
+objects. Likely causes: the scan-line sampling pattern (nothing like it in training; tested below by thinning), and smaller
+parts than the training grid. If lidar matters, the next step is to imitate scan lines in the synthetic data or thinning
+augmentation, or to fine-tune on a few labelled lidar scans as ft1 did for the RealSense.
+
+![ft1 on the tee scenes](lidar/ft1_tee_nofilter.png)
+![ft1 on the shape scenes](lidar/ft1_shapes.png)
+
+### Thinned lidar scans (2026-12-07)
+Does the scan-line pattern or the density cause the failure? The 20 scenes and 3 tee crops were thinned into new
+directories (originals untouched) by `results/scripts/thin_scans.py`, at two matched densities, with and without the lines:
+
+| set | method | table density (pts/unit^2) | scan lines |
+|---|---|---|---|
+| `seam_detection` | original | 107 | yes |
+| `seam_detection_rand44` / `_vox15` | random subsample / voxel 0.15 | 45 / 46 | yes / evened out |
+| `seam_detection_rand15` / `_vox26` | random subsample / voxel 0.26 | 16 / 19 | yes / evened out |
+
+(Poisson-mesh resampling, `resample_scans.py`, does not work on lidar: the mesh covers only 1-8% of the scan lines.)
+
+Tee crops, network only (`FILES=... JOINTS=... real_score.py`, conf 0.3; 8 joints; repeated runs gave identical numbers):
+
+| set | w2b joints / boxes on a joint | p1 | ft1 |
+|---|---|---|---|
+| original (107) | 3/8, 4/119 | 3/8, 15/40 | 3/8, 13/47 |
+| rand44 (lines) | **5/8**, 8/97 | **5/8, 19/33 (0.58)** | 2/8, 14/33 |
+| vox15 (even) | 5/8, 8/111 | 3/8, 18/48 | 2/8, 8/49 |
+| rand15 (lines) | 0/8, 3/64 | 3/8, 14/40 | 3/8, 11/33 |
+| vox26 (even) | 3/8, 5/82 | 3/8, 15/33 | 1/8, 13/39 |
+
+Full scenes (`lidar_eval.sh`, `MIN_PTS=300`) stay at 0-2/8 for every set: on thinned scenes the object finder often keeps
+one object, and in x4y24_45 not always the tee (`lidar/eval_*.txt`).
+
+- Evening out the scan lines does not help: at matched density the line-preserving sets do as well or better.
+- Moderate thinning (~45 pts/unit^2) helps a little (p1 3/8 -> 5/8), but every set is far below the RealSense results.
+- With only 8 joints in 3 scans, one or two joints either way is noise.
+- So the gap is not the sampling pattern. Remaining suspects: the parts themselves (thin base plate, plates meeting
+  mid-plate, smaller than the training grid), lidar noise and shadowing at the joint, and the object finder on lidar.

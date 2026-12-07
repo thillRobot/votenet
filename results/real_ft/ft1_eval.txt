@@ -1,0 +1,35 @@
+### ft1  /home/votenet_ws/data_ft1_20261206/log_train_ft1/checkpoint.tar
+-- hand crops, held-out parts (2plateB, 3plateA)
+[original] joints found 19/20 (0.95) | fillet boxes on a joint 26/29 (0.90) | other-class boxes 7 | vertical joints 5/5, horizontal 14/15 | conf>=0.3
+[resampled200] joints found 20/20 (1.00) | fillet boxes on a joint 28/32 (0.88) | other-class boxes 9 | vertical joints 5/5, horizontal 15/15 | conf>=0.3
+-- hand crops, training parts (2plateC, 2plateD; seen in fine-tuning)
+[original] joints found 11/11 (1.00) | fillet boxes on a joint 12/12 (1.00) | other-class boxes 1 | vertical joints 0/0, horizontal 11/11 | conf>=0.3
+[resampled200] joints found 11/11 (1.00) | fillet boxes on a joint 17/21 (0.81) | other-class boxes 2 | vertical joints 0/0, horizontal 11/11 | conf>=0.3
+-- full scenes, held-out (2plateB, 3plateA, 2plate_fig1)
+[scenes] joints found 18/21 (0.86) | fillet boxes on a joint 24/26 (0.92) | other-class boxes 10 | vertical joints 5/5, horizontal 13/16 | conf>=0.3
+    2plateB_fig1:2/2 2plateB_fig2:1/1 2plateB_fig3:1/1 3plateA_fig1:2/3 3plateA_fig2:3/3 3plateA_fig3:3/3 3plateA_fig4:3/3 3plateA_fig5:2/3 3plateA_fig6:1/1 2plate_fig1:0/1
+-- clutter scenes (3plateA held out): ring boxes >= CONF_RING
+objects [5047] boxes {'inside_corner': 1, 'inside_fillet': 2}
+objects [4195] boxes {'inside_corner': 1, 'inside_fillet': 3}
+objects [7737] boxes {'inside_corner': 1, 'inside_fillet': 3}
+objects [6885] boxes {'inside_corner': 1, 'inside_fillet': 4}
+objects [] boxes {}
+objects [9965] boxes {'inside_corner': 1, 'inside_fillet': 3}
+-- real pipe part B (held out), 5 repeats, GROW=1 MIN_XY=5 PLANAR=0.8
+ringboxes(score,onaring,width/truewidth):[(0.86,True,1.78)] ringboxes(score,onaring,width/truewidth):[(0.84,True,1.67)] ringboxes(score,onaring,width/truewidth):[(0.9,True,2.31)] 
+ringboxes(score,onaring,width/truewidth):[(0.86,True,1.78)] ringboxes(score,onaring,width/truewidth):[(0.87,True,2.27)] ringboxes(score,onaring,width/truewidth):[(0.93,True,2.32)] 
+ringboxes(score,onaring,width/truewidth):[(0.86,True,1.78)] ringboxes(score,onaring,width/truewidth):[(0.88,True,1.8)] ringboxes(score,onaring,width/truewidth):[(0.59,False,3.26),(0.96,True,1.81)] 
+ringboxes(score,onaring,width/truewidth):[(0.86,True,1.78)] ringboxes(score,onaring,width/truewidth):[(0.87,True,2.27)] ringboxes(score,onaring,width/truewidth):[(0.93,True,2.32)] 
+ringboxes(score,onaring,width/truewidth):[(0.94,True,1.66)] ringboxes(score,onaring,width/truewidth):[(0.87,True,2.27)] ringboxes(score,onaring,width/truewidth):[(0.93,True,2.32)] 
+1plate_1tube_partB_fig1_cropped_scaled40 objects [5905] boxes {'inside_corner': 1, 'circular_fillet': 1}
+1plate_1tube_partB_fig2_cropped_scaled40 objects [7790] boxes {'inside_fillet': 1, 'circular_fillet': 1}
+1plate_1tube_partB_fig3_cropped_scaled40 objects [7012] boxes {'inside_fillet': 1, 'circular_fillet': 1}
+-- real pipe part A (seen in fine-tuning), 5 repeats, GROW=1 MIN_XY=5 PLANAR=0.8
+ringboxes(score,onaring,width/truewidth):[(0.89,True,1.29)] ringboxes(score,onaring,width/truewidth):[(0.74,True,1.8)] ringboxes(score,onaring,width/truewidth):[(0.95,True,1.31)] 
+ringboxes(score,onaring,width/truewidth):[(0.9,True,1.28)] ringboxes(score,onaring,width/truewidth):[(0.74,True,1.8)] ringboxes(score,onaring,width/truewidth):[(0.95,True,1.31)] 
+ringboxes(score,onaring,width/truewidth):[(0.91,True,1.27)] ringboxes(score,onaring,width/truewidth):[(0.73,True,1.34),(0.39,True,2.41)] ringboxes(score,onaring,width/truewidth):[(0.95,True,1.31)] 
+ringboxes(score,onaring,width/truewidth):[(0.91,True,1.3)] ringboxes(score,onaring,width/truewidth):[(0.73,True,1.34),(0.39,True,2.41)] ringboxes(score,onaring,width/truewidth):[(0.95,True,1.31)] 
+ringboxes(score,onaring,width/truewidth):[(0.91,True,1.4)] ringboxes(score,onaring,width/truewidth):[(0.75,True,1.38)] ringboxes(score,onaring,width/truewidth):[(0.91,True,1.3)] 
+1plate_1tube_partA_fig1_cropped_scaled40 objects [6049] boxes {'inside_corner': 1, 'outside_corner': 1, 'circular_fillet': 1}
+1plate_1tube_partA_fig2_cropped_scaled40 objects [8212] boxes {'inside_corner': 1, 'outside_fillet': 1}
+1plate_1tube_partA_fig3_cropped_scaled40 objects [8303] boxes {'inside_corner': 1, 'inside_fillet': 2, 'circular_fillet': 1}

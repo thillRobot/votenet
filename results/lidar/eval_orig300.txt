@@ -1,0 +1,54 @@
+### orig300 w2b tee
+table_8in10in_tee_longclamps_x4y24_45_tr objects [6029, 10589] boxes {'outside_corner': 1, 'inside_fillet': 38, 'inside_corner': 2}
+table_8in10in_tee_x0y24_transformed.pcd  objects [6033, 7764] boxes {'inside_fillet': 26}
+table_8in10in_tee_x4y24_45_transformed.p objects [5864] boxes {'inside_fillet': 5, 'outside_fillet': 1}
+[scenes] joints found 2/8 (0.25) | fillet boxes on a joint 1/69 (0.01) | other-class boxes 4 | vertical joints 0/2, horizontal 2/6 | conf>=0.3
+    table_8in10in_tee_longclamps_x4y24_45:2/4 table_8in10in_tee_x0y24:0/1 table_8in10in_tee_x4y24_45:0/3
+### orig300 p1 tee
+table_8in10in_tee_longclamps_x4y24_45_tr objects [4714, 10704] boxes {'outside_corner': 2, 'inside_fillet': 18, 'outside_fillet': 1, 'inside_corner': 2}
+table_8in10in_tee_x0y24_transformed.pcd  objects [5959, 7798] boxes {'inside_fillet': 20, 'inside_corner': 1}
+table_8in10in_tee_x4y24_45_transformed.p objects [4503] boxes {'inside_fillet': 5}
+[scenes] joints found 2/8 (0.25) | fillet boxes on a joint 9/43 (0.21) | other-class boxes 6 | vertical joints 1/2, horizontal 1/6 | conf>=0.3
+    table_8in10in_tee_longclamps_x4y24_45:1/4 table_8in10in_tee_x0y24:1/1 table_8in10in_tee_x4y24_45:0/3
+### orig300 p1 shapes
+shape1_0deg_transformed.pcd              objects [] boxes {}
+shape1_45deg_transformed.pcd             objects [3095] boxes {'inside_corner': 2, 'inside_fillet': 2, 'circular_fillet': 1}
+shape1_60deg_transformed.pcd             objects [] boxes {}
+shape1_90deg_transformed.pcd             objects [3278] boxes {'inside_corner': 2, 'inside_fillet': 3, 'circular_fillet': 1}
+shape2_0deg_transformed.pcd              objects [5712] boxes {'inside_corner': 3, 'inside_fillet': 5}
+shape2_45deg_transformed.pcd             objects [6369] boxes {'inside_corner': 1, 'inside_fillet': 8}
+shape2_60deg_transformed.pcd             objects [6351] boxes {'inside_corner': 1, 'outside_corner': 1, 'inside_fillet': 3}
+shape2_90deg_transformed.pcd             objects [6128] boxes {'inside_corner': 1, 'inside_fillet': 3, 'outside_fillet': 7, 'circular_fillet': 1}
+shape3_0deg_transformed.pcd              objects [3636] boxes {'inside_corner': 2, 'inside_fillet': 8, 'circular_fillet': 2}
+shape3_0deg_with_pins_transformed.pcd    objects [3734] boxes {'inside_corner': 3, 'inside_fillet': 14}
+shape3_60deg_1alum_transformed.pcd       objects [] boxes {}
+shape3_60deg_1large_transformed.pcd      objects [5407, 1079, 2075] boxes {'inside_corner': 1, 'outside_corner': 1}
+shape3_60deg_1small_transformed.pcd      objects [3090] boxes {'inside_corner': 2, 'inside_fillet': 11, 'circular_fillet': 2}
+shape3_60deg_2large_transformed.pcd      objects [5414, 1082, 2084, 5718] boxes {'inside_fillet': 7, 'outside_fillet': 2}
+shape3_60deg_2small_transformed.pcd      objects [3000, 1521] boxes {'inside_corner': 4, 'inside_fillet': 12, 'circular_fillet': 1, 'outside_corner': 1}
+shape3_60deg_glove_transformed.pcd       objects [8708] boxes {'outside_corner': 1, 'inside_fillet': 1, 'circular_fillet': 1}
+shape3_60deg_transformed.pcd             objects [] boxes {}
+### orig300 ft1 tee
+table_8in10in_tee_longclamps_x4y24_45_tr objects [4714, 10704] boxes {'outside_corner': 1, 'inside_fillet': 22}
+table_8in10in_tee_x0y24_transformed.pcd  objects [4661, 7892] boxes {'inside_fillet': 18}
+table_8in10in_tee_x4y24_45_transformed.p objects [4503] boxes {'inside_fillet': 6, 'outside_fillet': 2}
+[scenes] joints found 0/8 (0.00) | fillet boxes on a joint 2/46 (0.04) | other-class boxes 3 | vertical joints 0/2, horizontal 0/6 | conf>=0.3
+    table_8in10in_tee_longclamps_x4y24_45:0/4 table_8in10in_tee_x0y24:0/1 table_8in10in_tee_x4y24_45:0/3
+### orig300 ft1 shapes
+shape1_0deg_transformed.pcd              objects [] boxes {}
+shape1_45deg_transformed.pcd             objects [] boxes {}
+shape1_60deg_transformed.pcd             objects [] boxes {}
+shape1_90deg_transformed.pcd             objects [3278] boxes {'inside_corner': 1, 'inside_fillet': 1, 'circular_fillet': 2}
+shape2_0deg_transformed.pcd              objects [5699] boxes {'inside_corner': 1, 'inside_fillet': 3}
+shape2_45deg_transformed.pcd             objects [6369] boxes {'outside_corner': 1, 'inside_fillet': 3, 'outside_fillet': 1}
+shape2_60deg_transformed.pcd             objects [6347] boxes {'outside_corner': 1, 'inside_fillet': 3, 'outside_fillet': 1}
+shape2_90deg_transformed.pcd             objects [6128] boxes {'outside_fillet': 9}
+shape3_0deg_transformed.pcd              objects [3636] boxes {'inside_fillet': 3, 'circular_fillet': 1}
+shape3_0deg_with_pins_transformed.pcd    objects [3734] boxes {'inside_corner': 1, 'inside_fillet': 7, 'outside_fillet': 1}
+shape3_60deg_1alum_transformed.pcd       objects [] boxes {}
+shape3_60deg_1large_transformed.pcd      objects [5407, 1079, 2075] boxes {'inside_corner': 1, 'outside_corner': 1}
+shape3_60deg_1small_transformed.pcd      objects [3197] boxes {'inside_corner': 2, 'inside_fillet': 6, 'circular_fillet': 2}
+shape3_60deg_2large_transformed.pcd      objects [5413, 1082, 2084, 5718] boxes {'inside_corner': 1, 'outside_corner': 2, 'outside_fillet': 1, 'inside_fillet': 6}
+shape3_60deg_2small_transformed.pcd      objects [3042, 1428] boxes {'inside_corner': 2, 'inside_fillet': 9, 'circular_fillet': 2, 'outside_corner': 1}
+shape3_60deg_glove_transformed.pcd       objects [8712] boxes {'inside_fillet': 1}
+shape3_60deg_transformed.pcd             objects [] boxes {}

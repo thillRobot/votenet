@@ -1,0 +1,37 @@
+### p1  /home/votenet_ws/data_p1_20261205/log_train_p1/checkpoint.tar
+-- hand crops, held-out parts (2plateB, 3plateA)
+[original] joints found 19/20 (0.95) | fillet boxes on a joint 29/35 (0.83) | other-class boxes 11 | vertical joints 5/5, horizontal 14/15 | conf>=0.3
+[resampled200] joints found 19/20 (0.95) | fillet boxes on a joint 33/43 (0.77) | other-class boxes 9 | vertical joints 4/5, horizontal 15/15 | conf>=0.3
+-- hand crops, training parts (2plateC, 2plateD; seen in fine-tuning)
+[original] joints found 11/11 (1.00) | fillet boxes on a joint 15/16 (0.94) | other-class boxes 2 | vertical joints 0/0, horizontal 11/11 | conf>=0.3
+[resampled200] joints found 11/11 (1.00) | fillet boxes on a joint 20/28 (0.71) | other-class boxes 7 | vertical joints 0/0, horizontal 11/11 | conf>=0.3
+-- full scenes, held-out (2plateB, 3plateA, 2plate_fig1)
+[scenes] joints found 19/21 (0.90) | fillet boxes on a joint 28/36 (0.78) | other-class boxes 11 | vertical joints 5/5, horizontal 14/16 | conf>=0.3
+    2plateB_fig1:2/2 2plateB_fig2:1/1 2plateB_fig3:1/1 3plateA_fig1:2/3 3plateA_fig2:3/3 3plateA_fig3:3/3 3plateA_fig4:3/3 3plateA_fig5:2/3 3plateA_fig6:1/1 2plate_fig1:1/1
+-- clutter scenes (3plateA held out): ring boxes >= CONF_RING
+objects [5047] boxes {'inside_corner': 1, 'inside_fillet': 3, 'circular_fillet': 1}
+objects [4185] boxes {'inside_corner': 1, 'inside_fillet': 5, 'circular_fillet': 1}
+objects [7737] boxes {'inside_corner': 1, 'inside_fillet': 3}
+objects [6894] boxes {'inside_corner': 1, 'inside_fillet': 4}
+objects [] boxes {}
+objects [9965] boxes {'inside_corner': 1, 'inside_fillet': 5}
+-- real pipe part B (held out), 5 repeats, GROW=1 MIN_XY=5 PLANAR=0.8
+ringboxes(score,onaring):[(0.96,True)] ringboxes(score,onaring):[(0.95,True)] ringboxes(score,onaring):[(0.76,False),(0.99,True)] 
+ringboxes(score,onaring):[(0.97,True)] ringboxes(score,onaring):[(0.47,True),(0.95,True)] ringboxes(score,onaring):[(0.68,False),(0.98,True)] 
+ringboxes(score,onaring):[(0.97,True)] ringboxes(score,onaring):[(0.95,True)] ringboxes(score,onaring):[(0.98,True)] 
+ringboxes(score,onaring):[(0.97,True)] ringboxes(score,onaring):[(0.95,True)] ringboxes(score,onaring):[(0.68,False),(0.98,True)] 
+ringboxes(score,onaring):[(0.97,True)] ringboxes(score,onaring):[(0.89,True)] ringboxes(score,onaring):[(0.98,True)] 
+1plate_1tube_partB_fig1_cropped_scaled40 objects [6228] boxes {'outside_corner': 1, 'outside_fillet': 1, 'circular_fillet': 1}
+1plate_1tube_partB_fig2_cropped_scaled40 objects [7790] boxes {'inside_fillet': 5, 'circular_fillet': 1}
+1plate_1tube_partB_fig3_cropped_scaled40 objects [6444] boxes {'inside_fillet': 3, 'circular_fillet': 1}
+-- real pipe part A (seen in fine-tuning), 5 repeats, GROW=1 MIN_XY=5 PLANAR=0.8
+ringboxes(score,onaring):[(0.97,True)] ringboxes(score,onaring):[(0.78,True)] ringboxes(score,onaring):[(0.97,True),(0.83,False)] 
+ringboxes(score,onaring):[(0.96,True)] ringboxes(score,onaring):[(0.93,True)] ringboxes(score,onaring):[(0.97,True),(0.83,False)] 
+ringboxes(score,onaring):[(0.96,True)] ringboxes(score,onaring):[(0.87,True)] ringboxes(score,onaring):[(0.97,True),(0.83,False)] 
+ringboxes(score,onaring):[(0.96,True)] ringboxes(score,onaring):[(0.78,True)] ringboxes(score,onaring):[(0.96,True)] 
+ringboxes(score,onaring):[(0.96,True),(0.35,False)] ringboxes(score,onaring):[(0.89,True),(0.51,True)] ringboxes(score,onaring):[(0.97,True),(0.83,False)] 
+1plate_1tube_partA_fig1_cropped_scaled40 objects [7020] boxes {'inside_corner': 1, 'inside_fillet': 1, 'circular_fillet': 1}
+1plate_1tube_partA_fig2_cropped_scaled40 objects [8673] boxes {'inside_corner': 1, 'inside_fillet': 3}
+1plate_1tube_partA_fig3_cropped_scaled40 objects [8403] boxes {'inside_corner': 1, 'inside_fillet': 4, 'circular_fillet': 1}
+ringboxes(score,onaring,width/truewidth):[(0.97,True,1.77)] ringboxes(score,onaring,width/truewidth):[(0.95,True,2.67)] ringboxes(score,onaring,width/truewidth):[(0.97,True,2.42)] 
+ringboxes(score,onaring,width/truewidth):[(0.96,True,1.63)] ringboxes(score,onaring,width/truewidth):[(0.47,True,2.87),(0.95,True,1.63)] ringboxes(score,onaring,width/truewidth):[(0.98,True,2.43)] 

@@ -11,9 +11,9 @@ FeatureNet finds weld features (fillets and corners where plates meet) in point 
 **synthetic** parts: plates and pipes are generated with known geometry, so every weld is labeled automatically,
 and the trained network is then used on real scans.
 
-The method is described in our paper:
-**Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path Generation**,
-ASME IDETC/CIE 2025, Paper No. DETC2025-169761, V005T08A075 (10 pages).
+The method is described in our paper (see [Citation](#citation)):
+T. Hill and S. Canfield, **Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path
+Generation**, ASME IDETC-CIE 2025, Paper No. DETC2025-169761, V005T08A075 (10 pages).
 [doi:10.1115/DETC2025-169761](https://doi.org/10.1115/DETC2025-169761)
 
 ![Synthetic training parts](results/figures/dataset_tiles.png)
@@ -28,7 +28,7 @@ Each detection is an oriented 3D box around one weld feature, with a class and a
 | `inside_corner` | where three plates meet | small cube at the corner |
 | `outside_fillet` | rounded outside edge of a plate | long thin box along the edge |
 | `outside_corner` | rounded outside corner of a plate | small cube |
-| `circular_fillet` | ring weld around the foot of a round pipe standing on a plate (new, tested on synthetic pipes only) | flat box around the ring |
+| `circular_fillet` | ring weld around the foot of a round pipe standing on a plate (new) | flat box around the ring |
 
 ## Results
 
@@ -47,10 +47,22 @@ On the 22 full scenes (33 joints) it finds **31-32/33 joints**.
 ### Pipe-to-plate welds (new)
 
 A sixth class, `circular_fillet`, covers the ring weld where a round pipe (upright or tilted) meets a plate. On
-synthetic test parts it scores AP 0.98. With no real pipe scans yet, it was tested by placing synthetic pipe parts,
-thinned to scan density, on the real table scans: 11 of 12 rings found. The 6-class model still puts confident
-false rings on some real 3-plate parts, so the 5-class model remains the one to use for plate parts.
-Real scans of pipe welds are the next step.
+synthetic test parts it scores AP 0.98. Placed on real table scans (thinned to scan density), synthetic pipes give
+11 of 12 rings.
+
+**Real pipe scans.** On six RealSense scans of two real pipe-to-plate parts (`demo_files/single_scans/1plate_1tube`),
+which the network had never seen, a ring box (score >= 0.85) lands on the pipe in 28 of 30 runs (5 repeats per scan).
+The ring is found in the right place, but the box is 1.4-2.4x the pipe diameter, wider than the weld. The pipe wall
+also gets some straight `inside_fillet` boxes, so for pipe parts only the ring boxes should be used. The 6-class model
+still puts confident false rings on some real 3-plate parts, so the 5-class model remains the one to use for plate
+parts.
+
+![Real pipe scans](results/real_pipes/p1_real_pipes.png)
+
+**Fine-tuning on real scans.** Fine-tuning the 6-class model on a few labelled real scans (some parts held out for
+testing) removed the false rings on the 3-plate part and most extra boxes on parts it never saw, with the same
+recall: fillet boxes on a joint went from 0.78 to 0.92 in full scenes. Ring boxes on an unseen pipe are still too
+wide. See [results/README.md](results/README.md).
 
 ![Pipe detections](results/figures/pipe_closeups.png)
 
@@ -116,6 +128,7 @@ CONF=0.3 FILES="scan1_cropped.pcd scan2_cropped.pcd" python real_infer.py CKPT o
 CONF=0.3 python scene_infer.py CKPT out.png scene1_transformed.pcd scene2_transformed.pcd
 
 # whole scenes with pipe parts (6-class model): grow objects through their thin base plates, allow smaller parts
+# (add PLANAR=0.8 for real pipe scans: a pipe lowers the flat-plate score)
 GROW=1 MIN_XY=5 python scene_infer.py CKPT out.png scene_transformed.pcd
 
 # score against weld joints measured from the scan planes
@@ -140,10 +153,19 @@ CONF=0.3 python real_score.py CKPT
 
 If you use this work, please cite our paper:
 
-> Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path Generation.
-> ASME International Design Engineering Technical Conferences and Computers and Information in Engineering
-> Conference (IDETC/CIE 2025), Paper No. DETC2025-169761, V005T08A075, 10 pages.
-> https://doi.org/10.1115/DETC2025-169761
+    @inproceedings{hill2025feature,
+        author = {Hill, Tristan and Canfield, Stephen},
+        title = {Feature Detection From Point Clouds of Manufacturing Parts for Automated Weld Path Generation},
+        booktitle = {Proceedings of the ASME 2025 International Design Engineering Technical Conferences and
+                     Computers and Information in Engineering Conference (IDETC-CIE2025)},
+        volume = {5},
+        pages = {V005T08A075},
+        number = {DETC2025-169761},
+        publisher = {American Society of Mechanical Engineers},
+        address = {Anaheim, California, USA},
+        year = {2025},
+        doi = {10.1115/DETC2025-169761}
+    }
 
 ## Credits
 

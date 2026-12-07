@@ -1,0 +1,17 @@
+### w2b  /home/votenet_ws/data_w2_20261205/log_train_w2b/checkpoint.tar
+-- hand crops, held-out parts (2plateB, 3plateA)
+[original] joints found 19/20 (0.95) | fillet boxes on a joint 28/32 (0.88) | other-class boxes 8 | vertical joints 5/5, horizontal 14/15 | conf>=0.3
+[resampled200] joints found 19/20 (0.95) | fillet boxes on a joint 29/37 (0.78) | other-class boxes 13 | vertical joints 5/5, horizontal 14/15 | conf>=0.3
+-- hand crops, training parts (2plateC, 2plateD; seen in fine-tuning)
+[original] joints found 10/11 (0.91) | fillet boxes on a joint 13/15 (0.87) | other-class boxes 1 | vertical joints 0/0, horizontal 10/11 | conf>=0.3
+[resampled200] joints found 11/11 (1.00) | fillet boxes on a joint 20/23 (0.87) | other-class boxes 3 | vertical joints 0/0, horizontal 11/11 | conf>=0.3
+-- full scenes, held-out (2plateB, 3plateA, 2plate_fig1)
+[scenes] joints found 20/21 (0.95) | fillet boxes on a joint 27/41 (0.66) | other-class boxes 20 | vertical joints 5/5, horizontal 15/16 | conf>=0.3
+    2plateB_fig1:2/2 2plateB_fig2:1/1 2plateB_fig3:1/1 3plateA_fig1:3/3 3plateA_fig2:3/3 3plateA_fig3:3/3 3plateA_fig4:3/3 3plateA_fig5:3/3 3plateA_fig6:0/1 2plate_fig1:1/1
+-- clutter scenes (3plateA held out): ring boxes >= CONF_RING
+objects [5047] boxes {'inside_corner': 5, 'inside_fillet': 3}
+objects [4195] boxes {'inside_corner': 2, 'inside_fillet': 4}
+objects [7573] boxes {'inside_corner': 2, 'inside_fillet': 3}
+objects [6882] boxes {'inside_corner': 2, 'inside_fillet': 6}
+objects [8861] boxes {'inside_corner': 2, 'inside_fillet': 4}
+objects [9965] boxes {'inside_corner': 2, 'inside_fillet': 5}
